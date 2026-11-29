@@ -138,9 +138,12 @@ namespace HomeScreenCompanion
 
         private readonly MediaBrowser.Model.Activity.IActivityManager _activityManager;
 
-        public HomeScreenCompanionTask(ILibraryManager libraryManager, ICollectionManager collectionManager, IPlaylistManager playlistManager, IUserManager userManager, IUserViewManager userViewManager, IUserDataManager userDataManager, IHttpClient httpClient, IJsonSerializer jsonSerializer, ILogManager logManager, ILibraryMonitor libraryMonitor, IProviderManager providerManager, IFileSystem fileSystem, MediaBrowser.Model.Activity.IActivityManager activityManager)
+        private readonly MediaBrowser.Common.Configuration.IConfigurationManager _configurationManager;
+
+        public HomeScreenCompanionTask(ILibraryManager libraryManager, ICollectionManager collectionManager, IPlaylistManager playlistManager, IUserManager userManager, IUserViewManager userViewManager, IUserDataManager userDataManager, IHttpClient httpClient, IJsonSerializer jsonSerializer, ILogManager logManager, ILibraryMonitor libraryMonitor, IProviderManager providerManager, IFileSystem fileSystem, MediaBrowser.Model.Activity.IActivityManager activityManager, MediaBrowser.Common.Configuration.IConfigurationManager configurationManager)
         {
             _activityManager = activityManager;
+            _configurationManager = configurationManager;
             _libraryManager = libraryManager;
             _collectionManager = collectionManager;
             _userManager = userManager;
@@ -4436,8 +4439,14 @@ namespace HomeScreenCompanion
                     .Concat((config.TopLists ?? new List<TopListHomeSection>()).Select(t => (t.TagName ?? "").Trim()))
                     .Where(t => t.Length > 0);
                 _popularity ??= new PopularityCounter(_libraryManager, _userManager, _userDataManager);
+                // Live TV recordings are neither recommended nor read as taste.
+                var recordings = LiveTvRecordings.Load(_configurationManager, _libraryManager, Plugin.AppPaths, m => _log.Debug("  " + m));
+                var titles = matchableItems.Where(i => i.LocationType == LocationType.FileSystem).ToList();
+                int before = titles.Count;
+                titles.RemoveAll(recordings.Contains);
+                _log.Debug($"  Next Watch: {before - titles.Count} Live TV recording(s) left out  ·  folders: {string.Join(", ", recordings.Folders)}");
                 _nextWatch = new NextWatchRecommender(_libraryManager, _userManager, _popularity,
-                    matchableItems.Where(i => i.LocationType == LocationType.FileSystem), ignoredTags, m => _log.Debug("  " + m));
+                    titles, ignoredTags, m => _log.Debug("  " + m));
             }
             var prepTimer = System.Diagnostics.Stopwatch.StartNew();
             _nextWatch.EnsurePrepared();
