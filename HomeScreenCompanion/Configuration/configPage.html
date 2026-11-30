@@ -2148,6 +2148,18 @@
                                 <span>With this on, a sync can take longer: the episodes of every show on your lists are read from TMDb. The first sync takes the longest; after that only shows that are still running are read again.</span>
                             </div>
                         </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkHideLiveTvRecordings" />
+                                <span>Hide Live TV recordings</span>
+                            </label>
+                            <div class="fieldDescription">Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders set under Live TV in Emby, or in Emby's default recording folder.</div>
+                            <div class="hsc-callout warning" style="margin-top:8px;">
+                                <i class="md-icon">warning</i>
+                                <span>If you save recordings in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch, not only the recordings.</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -2758,7 +2770,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_alt</i>
-                    <div><strong>What it can pick</strong> — movies and shows the user can open (their library access and parental rating apply), that they have <strong>not watched or started</strong>, one per film (a second version of the same film is never picked). Blacklisted titles and the source's own filters (for example <em>Media Type</em> to keep it to movies or shows) apply too.</div>
+                    <div><strong>What it can pick</strong> — movies and shows the user can open (their library access and parental rating apply), that they have <strong>not watched or started</strong>, one per film (a second version of the same film is never picked). Blacklisted titles and the source's own filters (for example <em>Media Type</em> to keep it to movies or shows) apply too. To keep Live TV recordings out, turn on <em>Hide Live TV recordings</em> in Settings.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">join_inner</i>
@@ -3364,6 +3376,10 @@
                 <div id="help-hide-libs" class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
                     <div><strong>Hide HSC libraries</strong> <span style="opacity:0.6;">(Features)</span> — On by default. Keeps the libraries HSC creates — those of top-lists and of ranked collections — out of every user's sidebar, "My Media" tiles and "Latest" rows; only their top-list rows and collections show them. TV show top-list libraries are always kept out of Latest, Continue Watching and Next Up, and ranked-collection libraries out of every other home row, whatever this setting is.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">live_tv</i>
+                    <div><strong>Hide Live TV recordings</strong> <span style="opacity:0.6;">(Features)</span> — Off by default. Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders chosen under Live TV in Emby's settings, or in Emby's default recording folder. If recordings are saved in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch.</div>
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>

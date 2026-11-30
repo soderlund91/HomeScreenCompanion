@@ -4440,8 +4440,17 @@ namespace HomeScreenCompanion
                     .Concat((config.TopLists ?? new List<TopListHomeSection>()).Select(t => (t.TagName ?? "").Trim()))
                     .Where(t => t.Length > 0);
                 _popularity ??= new PopularityCounter(_libraryManager, _userManager, _userDataManager);
+                var titles = matchableItems.Where(i => i.LocationType == LocationType.FileSystem).ToList();
+                // Hide Live TV recordings (Settings > Features): recordings are neither picked nor read as taste.
+                if (config.HideLiveTvRecordings)
+                {
+                    var recordings = LiveTvRecordings.Load(_libraryManager, Plugin.AppPaths, m => _log.Debug("  " + m));
+                    int before = titles.Count;
+                    titles.RemoveAll(recordings.Contains);
+                    _log.Debug($"  Next Watch: {before - titles.Count} Live TV recording(s) left out  ·  folders: {string.Join(", ", recordings.Folders)}");
+                }
                 _nextWatch = new NextWatchRecommender(_libraryManager, _userManager, _popularity,
-                    matchableItems.Where(i => i.LocationType == LocationType.FileSystem), ignoredTags, m => _log.Debug("  " + m));
+                    titles, ignoredTags, m => _log.Debug("  " + m));
             }
             var prepTimer = System.Diagnostics.Stopwatch.StartNew();
             _nextWatch.EnsurePrepared();

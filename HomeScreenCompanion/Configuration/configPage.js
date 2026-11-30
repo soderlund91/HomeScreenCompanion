@@ -7562,6 +7562,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
             ShowMissingTitles: view.querySelector('#chkShowMissingTitles').checked,
+            HideLiveTvRecordings: view.querySelector('#chkHideLiveTvRecordings').checked,
             MissingIncludeGaps: view.querySelector('#chkMissingIncludeGaps').checked,
             MissingExportToFile: view.querySelector('#chkMissingExportToFile').checked,
             MissingExportFolder: view.querySelector('#txtMissingExportFolder').value.trim(),
@@ -7766,7 +7767,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
         TopListMirrorCollections: 'Show collections on top-list items', HideTopListLibraries: 'Hide HSC libraries',
-        ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles',
+        ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
         RankedCollectionsEnabled: 'Ranked collections', ShowAdvancedBadges: 'Show Advanced badges', SourceFolders: 'Source folders', SavedFilters: 'Saved filters',
@@ -16147,6 +16148,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;
                 view.querySelector('#chkShowMissingTitles').checked = !!config.ShowMissingTitles;
+                view.querySelector('#chkHideLiveTvRecordings').checked = !!config.HideLiveTvRecordings;
                 view.querySelector('#chkMissingIncludeGaps').checked = !!config.MissingIncludeGaps;
                 view.querySelector('#chkMissingExportToFile').checked = !!config.MissingExportToFile;
                 view.querySelector('#txtMissingExportFolder').value = config.MissingExportFolder || '';

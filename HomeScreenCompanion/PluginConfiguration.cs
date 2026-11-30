@@ -69,6 +69,10 @@ namespace HomeScreenCompanion
         // Settings > Features: the Missing tab, with the list titles that are not in the library
         // (MissingTitles). The sync saves the lists only while it is on.
         public bool ShowMissingTitles { get; set; } = false;
+        // Settings > Features: Your Next Watch leaves out everything in Emby's Live TV recording folders
+        // (LiveTvRecordings), neither picked nor counted as taste. Off by default (owner, 2026-11-30,
+        // instead of PR #54): a recording folder can be a whole movie or show library.
+        public bool HideLiveTvRecordings { get; set; } = false;
         // The Missing tab's export: shows in the library that lack episodes go into downloads and the
         // kept file too; "Keep the list in a file" writes it to MissingExportFolder ("" = the plugin's
         // own folder) as JSON and / or CSV (MissingTitlesExport).

@@ -833,6 +833,8 @@ namespace HomeScreenCompanion
         public bool RankedCollectionsEnabled { get; set; }
         // Null in backups made before the Missing tab: the current setting is kept.
         public bool? ShowMissingTitles { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public bool? HideLiveTvRecordings { get; set; }
         public bool? MissingIncludeGaps { get; set; }
         public bool? MissingExportToFile { get; set; }
         public string? MissingExportFolder { get; set; }
@@ -4209,6 +4211,7 @@ public class HomeScreenCompanionService : IService
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
                     ShowMissingTitles         = config.ShowMissingTitles,
+                    HideLiveTvRecordings      = config.HideLiveTvRecordings,
                     MissingIncludeGaps        = config.MissingIncludeGaps,
                     MissingExportToFile       = config.MissingExportToFile,
                     MissingExportFolder       = config.MissingExportFolder ?? "",
@@ -4382,6 +4385,7 @@ public class HomeScreenCompanionService : IService
                     if (s.AiMaxItems != null) config.AiMaxItems = s.AiMaxItems.Value;
                     if (s.TmdbCountry != null) config.TmdbCountry = s.TmdbCountry;
                     if (s.ShowMissingTitles != null) config.ShowMissingTitles = s.ShowMissingTitles.Value;
+                    if (s.HideLiveTvRecordings != null) config.HideLiveTvRecordings = s.HideLiveTvRecordings.Value;
                     if (s.MissingIncludeGaps != null) config.MissingIncludeGaps = s.MissingIncludeGaps.Value;
                     if (s.MissingExportToFile != null) config.MissingExportToFile = s.MissingExportToFile.Value;
                     if (s.MissingExportFolder != null) config.MissingExportFolder = s.MissingExportFolder;

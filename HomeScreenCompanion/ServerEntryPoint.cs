@@ -44,6 +44,8 @@ namespace HomeScreenCompanion
         {
             // Emby's metadata country: the country TMDb website pages are read for unless Settings name one.
             TmdbWebLinks.Initialize(serverConfigurationManager);
+            // Emby's Live TV recording folders, for Hide Live TV recordings (Your Next Watch).
+            LiveTvRecordings.Initialize(serverConfigurationManager);
             _libraryManager = libraryManager;
             _logger = PluginLog.Wrap(logManager.GetLogger("HomeScreenCompanion_RealTime"), "Real-time");
             _jsonSerializer = jsonSerializer;
