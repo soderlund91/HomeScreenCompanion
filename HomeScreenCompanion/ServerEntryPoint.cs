@@ -68,6 +68,7 @@ namespace HomeScreenCompanion
             TopListCollectionMirror.Initialize(_libraryManager, _collectionManager, _logger);
             TitleRefs.Initialize(_libraryManager);
             RankedCopyGuard.Initialize(_libraryManager, _collectionManager, _logger);
+            RealTimeTagger.Initialize(_libraryManager, _logger);
             ShowTopList.Initialize(_itemRepository, _mediaSourceManager);
 
             // Last run logs survive a restart (shown in the log modal and "Last run").
@@ -242,34 +243,24 @@ namespace HomeScreenCompanion
 
             // "Real-time tagging" off: the next sync tags the title (the cache is still filled, so
             // switching it on again works straight away). Copies above are not tagging.
-            if (Plugin.Instance?.Configuration?.RealTimeTaggingEnabled == false) return;
+            if (!RealTimeTagger.Enabled) return;
 
             var ids = item.ProviderIds;
             if (ids == null || ids.Count == 0) return;
 
-            var tagsFound = TagCacheManager.Instance.GetTagsForIds(ids);
+            // Only looked up here (in memory, no write): Emby waits for this event during a scan.
+            // The save happens in the background (RealTimeTagger), which reads the title again.
+            var missing = TagCacheManager.Instance.GetTagsForIds(ids)
+                .Where(t => !item.Tags.Contains(t, System.StringComparer.OrdinalIgnoreCase)).ToList();
+            if (missing.Count == 0) return;
 
-            if (tagsFound.Count > 0)
+            // Dry run: said, not done (the next sync tags the title once it is switched off).
+            if (DryRun.On)
             {
-                bool changed = false;
-                // Dry run: said, not done (the next sync tags the title once it is switched off).
-                bool dry = DryRun.On;
-                foreach (var tag in tagsFound)
-                {
-                    if (!item.Tags.Contains(tag, System.StringComparer.OrdinalIgnoreCase))
-                    {
-                        if (dry) { _logger.Info($"[Real-Time] [Dry run] '{item.Name}' would be tagged with '{tag}'"); continue; }
-                        item.AddTag(tag);
-                        changed = true;
-                        _logger.Info($"[Real-Time] Automatically tagged '{item.Name}' with '{tag}'");
-                    }
-                }
-
-                if (changed)
-                {
-                    _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null);
-                }
+                foreach (var tag in missing) _logger.Info($"[Real-Time] [Dry run] '{item.Name}' would be tagged with '{tag}'");
+                return;
             }
+            RealTimeTagger.Queue(item.InternalId);
         }
 
         // Brings a freshly indexed top-list .strm item in line with its film (TopListCopies.Prepare:

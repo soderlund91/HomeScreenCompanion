@@ -306,6 +306,8 @@ namespace HomeScreenCompanion
 
                 TagCacheManager.Instance.Initialize(Plugin.Instance.DataFolderPath, _jsonSerializer);
                 TagCacheManager.Instance.ClearCache();
+                // Real-time tagging may put back a tag something else keeps removing again (its guard starts over).
+                if (!dryRun) RealTimeTagger.ForgetHistory();
 
                 double step = 30.0 / (config.Tags.Count > 0 ? config.Tags.Count : 1);
                 double currentProgress = 0;
