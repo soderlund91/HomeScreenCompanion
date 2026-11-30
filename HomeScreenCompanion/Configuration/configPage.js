@@ -809,6 +809,36 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
+    // The country TMDb website pages are read for (TmdbCountry, "" = Emby's metadata country). The saved
+    // value is an option at once, so the page's state is the same before and after Emby's country list
+    // arrives (and a Save in between keeps it).
+    function fillTmdbCountries(view, saved) {
+        var sel = view.querySelector('#selTmdbCountry');
+        if (!sel) return;
+        saved = String(saved || '').toUpperCase();
+        function opt(v, t) { var o = document.createElement('option'); o.value = v; o.textContent = t; return o; }
+        sel.innerHTML = '';
+        sel.appendChild(opt('', "Emby's country"));
+        if (saved) sel.appendChild(opt(saved, saved));
+        sel.value = saved;
+        var countries = ApiClient.getJSON(ApiClient.getUrl('Localization/Countries')).catch(function () { return []; });
+        var server = ApiClient.getServerConfiguration().catch(function () { return {}; });
+        Promise.all([countries, server]).then(function (r) {
+            var list = (r[0] || []).filter(function (c) { return c && c.TwoLetterISORegionName; })
+                .map(function (c) { return { code: String(c.TwoLetterISORegionName).toUpperCase(), name: c.DisplayName || c.Name || c.TwoLetterISORegionName }; })
+                .sort(function (a, b) { return a.name.localeCompare(b.name); });
+            var emby = String((r[1] || {}).MetadataCountryCode || '').toUpperCase();
+            if (emby.length !== 2) emby = 'US';
+            var embyName = (list.filter(function (c) { return c.code === emby; })[0] || {}).name || emby;
+            var current = sel.value;
+            sel.innerHTML = '';
+            sel.appendChild(opt('', "Emby's country (" + embyName + ')'));
+            list.forEach(function (c) { sel.appendChild(opt(c.code, c.name + ' (' + c.code + ')')); });
+            if (current && !list.some(function (c) { return c.code === current; })) sel.appendChild(opt(current, current));
+            sel.value = current;
+        });
+    }
+
     // ---- Settings level (Basic / Advanced) ----
     // A power-user setting is an .hsc-adv element with an "Advanced" badge. Basic hides the ones
     // at their default; one in use stays visible, so nothing that is in force is ever hidden.
@@ -7504,6 +7534,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             TraktMaxItems: listCapField(view, 'Trakt'),
             MdblistMaxItems: listCapField(view, 'Mdblist'),
             TmdbMaxItems: listCapField(view, 'Tmdb'),
+            TmdbCountry: (view.querySelector('#selTmdbCountry') || {}).value || '',
             JsonMaxItems: listCapField(view, 'Json'),
             AiMaxItems: listCapField(view, 'Ai'),
             OpenAiApiKey: (view.querySelector('#txtOpenAiApiKey') || {}).value || '',
@@ -7724,7 +7755,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // { settings: [label], sources: [{ name, what }] } for the unsaved-changes popup.
     var _settingLabels = {
         TraktMaxItems: 'Trakt: max entries per list', MdblistMaxItems: 'MDBList: max entries per list',
-        TmdbMaxItems: 'TMDb: max entries per list', JsonMaxItems: 'JSON lists: max entries per list', AiMaxItems: 'Max titles per AI list',
+        TmdbMaxItems: 'TMDb: max entries per list', TmdbCountry: 'TMDb: country for website pages', JsonMaxItems: 'JSON lists: max entries per list', AiMaxItems: 'Max titles per AI list',
         OpenAiModel: 'OpenAI model', GeminiModel: 'Gemini model', ClaudeModel: 'Claude model',
         OllamaBaseUrl: 'Ollama URL', OllamaModel: 'Ollama model', AiConnections: 'OpenAI-compatible connections', AiSystemPrompt: 'AI system prompt',
         ExtendedConsoleOutput: 'Extended log', LogMissingItems: 'Log missing movies and shows',
@@ -16063,6 +16094,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     var capEl = view.querySelector('#num' + p + 'MaxItems');
                     if (capEl) capEl.value = config[p + 'MaxItems'] >= 0 ? config[p + 'MaxItems'] : LIST_CAP_DEFAULTS[p];
                 });
+                fillTmdbCountries(view, config.TmdbCountry || '');
                 refreshLimitNotes(view);
                 if (!view._hscCapNotes) {
                     view._hscCapNotes = true;

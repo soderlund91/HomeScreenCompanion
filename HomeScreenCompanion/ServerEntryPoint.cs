@@ -39,8 +39,11 @@ namespace HomeScreenCompanion
         private readonly HashSet<long> _processedStrmIds = new HashSet<long>();
         private readonly HashSet<long> _showCopiesInFlight = new HashSet<long>();
 
-        public ServerEntryPoint(ILibraryManager libraryManager, ILogManager logManager, IJsonSerializer jsonSerializer, IProviderManager providerManager, IFileSystem fileSystem, ICollectionManager collectionManager, IItemRepository itemRepository, IMediaSourceManager mediaSourceManager, ITaskManager taskManager, IUserDataManager userDataManager, MediaBrowser.Controller.Session.ISessionManager sessionManager)
+        public ServerEntryPoint(ILibraryManager libraryManager, ILogManager logManager, IJsonSerializer jsonSerializer, IProviderManager providerManager, IFileSystem fileSystem, ICollectionManager collectionManager, IItemRepository itemRepository, IMediaSourceManager mediaSourceManager, ITaskManager taskManager, IUserDataManager userDataManager, MediaBrowser.Controller.Session.ISessionManager sessionManager,
+            MediaBrowser.Controller.Configuration.IServerConfigurationManager serverConfigurationManager)
         {
+            // Emby's metadata country: the country TMDb website pages are read for unless Settings name one.
+            TmdbWebLinks.Initialize(serverConfigurationManager);
             _libraryManager = libraryManager;
             _logger = PluginLog.Wrap(logManager.GetLogger("HomeScreenCompanion_RealTime"), "Real-time");
             _jsonSerializer = jsonSerializer;

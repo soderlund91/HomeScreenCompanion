@@ -17,6 +17,9 @@ namespace HomeScreenCompanion
         public int TmdbMaxItems { get; set; } = ListFetcher.DefaultTmdbMax;
         public int JsonMaxItems { get; set; } = ListFetcher.DefaultJsonMax;
         public int AiMaxItems { get; set; } = ListFetcher.DefaultAiMax;
+        // The country a TMDb website page is read for (two letters, e.g. "SE"), as a browser there sees it:
+        // cinema releases, and what can be watched there (see TmdbWebLinks). "" = Emby's metadata country.
+        public string TmdbCountry { get; set; } = "";
         public string OpenAiApiKey { get; set; } = "";
         public string OpenAiModel { get; set; } = "gpt-4o-mini";
         public string GeminiApiKey { get; set; } = "";

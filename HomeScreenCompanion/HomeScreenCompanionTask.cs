@@ -749,7 +749,8 @@ namespace HomeScreenCompanion
                                 CountsTowardLimit(imdbLookup, blacklist, passesFilters));
                             fetchTimer.Stop();
                             fetchError = fetcher.LastError;
-                            // Entries of a JSON list left out (see ListFetcher.LastNote): a warning, not a failure.
+                            // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
+                            // (see ListFetcher.LastNote): a warning, not a failure.
                             if (fetcher.LastNote != null) gs.Warnings.Add($"{tagConfig.Url!.Trim()}: {fetcher.LastNote}");
                             // Empty with "Preserve…" on: the URL's last good entries stand in for it (see LastGoodLists).
                             if (items.Count > 0) { if (!dryRun) LastGoodLists.Save(tagConfig.Url!, items, _jsonSerializer); }
@@ -2584,7 +2585,8 @@ namespace HomeScreenCompanion
                         var items = await fetcher.FetchItems(src.Url, srcLimit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, cancellationToken,
                             CountsTowardLimit(imdbLookup, blacklist, passesFilters));
                         fetchTimer.Stop();
-                        // Entries of a JSON list left out (see ListFetcher.LastNote): a warning, not a failure.
+                        // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
+                        // (see ListFetcher.LastNote): a warning, not a failure.
                         if (fetcher.LastNote != null) gs.Warnings.Add($"{src.Url.Trim()}: {fetcher.LastNote}");
                         // Empty with "Preserve…" on: the URL's last good entries stand in for it (see LastGoodLists).
                         if (items.Count > 0) { if (_preview == null && !dryRun) LastGoodLists.Save(src.Url, items, _jsonSerializer); }

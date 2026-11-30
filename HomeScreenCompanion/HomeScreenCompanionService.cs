@@ -850,6 +850,8 @@ namespace HomeScreenCompanion
         public int? TmdbMaxItems { get; set; }
         public int? JsonMaxItems { get; set; }
         public int? AiMaxItems { get; set; }
+        // Null in backups made before it (2026-11-30): the current country is kept.
+        public string? TmdbCountry { get; set; }
     }
 
     public class BackupApiKeys
@@ -1362,7 +1364,8 @@ public class HomeScreenCompanionService : IService
                     InLibraryCount = inLibrary,
                     Items = results,
                     Message = $"Successfully found {items.Count} items ({inLibrary} in library).",
-                    // A JSON list's left-out entries (ListFetcher.LastNote), shown in the test popup.
+                    // A warning about the list (ListFetcher.LastNote: a JSON list's left-out entries, a TMDb
+                    // list cut at TMDb's page limit), shown in the test popup.
                     Note = fetcher.LastNote ?? ""
                 };
             }
@@ -4219,7 +4222,8 @@ public class HomeScreenCompanionService : IService
                     MdblistMaxItems           = config.MdblistMaxItems,
                     TmdbMaxItems              = config.TmdbMaxItems,
                     JsonMaxItems              = config.JsonMaxItems,
-                    AiMaxItems                = config.AiMaxItems
+                    AiMaxItems                = config.AiMaxItems,
+                    TmdbCountry               = config.TmdbCountry ?? ""
                 };
                 file.Sections.Add("Settings");
             }
@@ -4376,6 +4380,7 @@ public class HomeScreenCompanionService : IService
                     if (s.TmdbMaxItems != null) config.TmdbMaxItems = s.TmdbMaxItems.Value;
                     if (s.JsonMaxItems != null) config.JsonMaxItems = s.JsonMaxItems.Value;
                     if (s.AiMaxItems != null) config.AiMaxItems = s.AiMaxItems.Value;
+                    if (s.TmdbCountry != null) config.TmdbCountry = s.TmdbCountry;
                     if (s.ShowMissingTitles != null) config.ShowMissingTitles = s.ShowMissingTitles.Value;
                     if (s.MissingIncludeGaps != null) config.MissingIncludeGaps = s.MissingIncludeGaps.Value;
                     if (s.MissingExportToFile != null) config.MissingExportToFile = s.MissingExportToFile.Value;
