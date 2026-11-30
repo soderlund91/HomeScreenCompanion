@@ -2080,6 +2080,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
+    // Emby's own page spinner, as other plugin pages use it, while the settings load.
+    function showPageLoading(on) {
+        try {
+            require(['loading'], function (loading) {
+                loading = loading && loading.default ? loading.default : loading;
+                if (loading) { if (on) loading.show(); else loading.hide(); }
+            });
+        } catch (e) { }
+    }
+
     var _artSamplesPromise = null;
     function fillCollStyleThumbs() {
         fillKeepThumbs();
@@ -15961,6 +15971,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             _hseLibraryCachePromise = null; // återställ cache så nya bibliotek (t.ex. ny top-list) hämtas
             preFetchLibraryData();          // starta hämtning direkt vid sidladdning
             view._hscLoading = true;
+            showPageLoading(true);
             return window.ApiClient.getPluginConfiguration(pluginId).then(config => {
                 var fetchedStamp = serverStamp(config);
                 renderConfig(view, config);
@@ -15988,6 +15999,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         if (leave.serverUsers) view._hscLoadedUsers = leave.serverUsers;
                     }
                     view._hscLoading = false;
+                    showPageLoading(false);
                     replayLoadEdits(view);
                     checkFormState();
                     updateDryRunWarning();
@@ -16012,7 +16024,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         }, 600);
                     }
                 });
-            }).catch(function () { view._hscLoading = false; });
+            }).catch(function () { view._hscLoading = false; showPageLoading(false); });
         }
 
         // Clears and rebuilds every settings field and source row from a config object (the
