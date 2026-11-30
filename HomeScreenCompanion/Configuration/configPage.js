@@ -6066,7 +6066,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             }
 
             _lastStatus = { sync: result, hsc: hscResult, tl: tlResult, op: opResult };
-            if (content) renderLogModal(view);
+            // The log popup is drawn only while it is open (opening it draws it from _lastStatus):
+            // drawn while closed, it held the last run's thousands of lines on every page visit.
+            if (content && view.querySelector('#logModalOverlay.modal-visible')) renderLogModal(view);
         }).catch(function () {
             if (myId !== statusRequestId) return;
         });
@@ -14900,7 +14902,32 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         card.style.top = Math.max(M, cy) + 'px';
     }
 
+    // Emby keeps every page it has destroyed reachable (each view's info points to the one shown
+    // before it, and that link is never cleared), so a left copy of this page stayed in memory with
+    // all its cards, lists and listeners: tens of thousands of nodes per visit on a big setup, until
+    // the browser tab was reloaded. Once Emby destroys a copy, it is emptied, and the popups it moved
+    // to document.body go with it.
+    function releaseView(view) {
+        if (_activeView === view) _activeView = null;
+        var overlays = view._bodyOverlays || {};
+        Object.keys(overlays).forEach(function (id) { if (overlays[id] && !view.contains(overlays[id])) overlays[id].remove(); });
+        // This page's own properties on the element (functions among them hold the cards).
+        Object.keys(view).forEach(function (k) { if (k.charAt(0) === '_') delete view[k]; });
+        // Every element emptied, deepest first: an element something still points at (Emby keeps the
+        // page's scroller, closures keep a card or a list) then holds only itself, not a whole tab.
+        var els = view.getElementsByTagName('*');
+        for (var i = els.length - 1; i >= 0; i--) if (els[i].firstChild) els[i].textContent = '';
+        view.textContent = '';
+    }
+
     return function (view) {
+        // The page's controller (Emby's BaseView) aborts this signal when Emby destroys the view.
+        var lifeSignal = this && this.lifeCycleAbortSignal;
+        if (lifeSignal && typeof lifeSignal.addEventListener === 'function')
+            lifeSignal.addEventListener('abort', function () { releaseView(view); }, { once: true });
+        // Listeners on the page element itself go when Emby destroys it: their closures hold the
+        // page's cards and lists, and Emby keeps the element.
+        var rootOpts = lifeSignal ? { signal: lifeSignal } : false;
         view.addEventListener('viewshow', () => {
             _activeView = view;
             // Emby fires viewhide/viewshow when the app is paused/resumed (browser tab switch, window
@@ -15115,7 +15142,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     e.preventDefault();
                     helpOverlay.classList.remove('modal-visible');
                     quickStartOverlay.classList.add('modal-visible');
-                });
+                }, rootOpts);
                 quickStartOverlay.querySelectorAll('.btnAddStarter').forEach(function (btn) {
                     btn.addEventListener('click', function () {
                         btn.disabled = true;
@@ -15280,12 +15307,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         dropCaret.textContent = open ? 'expand_less' : 'expand_more';
                     });
 
+                    // Removes itself once this copy of the page has left the DOM: a document listener
+                    // that stays would keep the whole old page (every card) alive after each visit.
                     document.addEventListener('click', function closeFilterDrop(e) {
+                        if (!view.isConnected) { document.removeEventListener('click', closeFilterDrop); return; }
                         if (!dropPanel.contains(e.target) && e.target !== dropBtn) {
                             dropPanel.classList.remove('open');
                             dropCaret.textContent = 'expand_more';
                         }
-                    });
+                    }, rootOpts);
                 }
 
                 wireSourceFolders(view);
@@ -15363,7 +15393,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 // Only the copy of the page being shown picks up what was left behind on leaving.
                 loadConfig({ leaveState: readLeaveState() || { ui: null } });
             });
-        });
+        }, rootOpts);
 
         view.addEventListener('viewhide', (e) => {
             stopStatusPolling();
@@ -15373,7 +15403,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             view._hscPaused = !!(e.detail && e.detail.newViewInfo === null);
             // Leaving the page closes the welcome tour (it lives on document.body).
             if (!view._hscPaused && _tour && _tour.view === view) endTour(true);
-        });
+        }, rootOpts);
 
         // ---- Unsaved changes survive leaving the page ----
         // Emby either re-shows this copy (Back) or builds a brand-new copy (sidebar/hash), and
@@ -15542,7 +15572,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 dirty = JSON.stringify(current) !== originalConfigState;
             } catch (e) { }
             writeLeaveState(dirty ? { draft: stripSecrets(current), serverStamp: view._hscServerStamp || '', serverUsers: view._hscLoadedUsers || null } : null);
-        });
+        }, rootOpts);
 
         // Save submits this copy's own form. (A form="…" attribute would submit the first form with
         // that id in the document, which can be an old hidden copy of this page.)
@@ -16064,7 +16094,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 refreshLimitNotes(view);
                 if (!view._hscCapNotes) {
                     view._hscCapNotes = true;
-                    view.addEventListener('input', function (e) { if (/^num\w+MaxItems$/.test(e.target.id || '')) refreshLimitNotes(view); });
+                    view.addEventListener('input', function (e) { if (/^num\w+MaxItems$/.test(e.target.id || '')) refreshLimitNotes(view); }, rootOpts);
                 }
                 renderAiConnections(view, config.AiConnections || []);
                 syncModelFields(view);
@@ -16196,7 +16226,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 var panel = hd.closest('.settings-panel');
                 if (panel) panel.querySelectorAll('.hsc-model-field').forEach(function (f) { if (f.offsetParent) loadModelField(f); });
             }, 0);
-        });
+        }, rootOpts);
         view.addEventListener('change', function (e) {
             var sel = e.target.closest('.selAiModel');
             if (sel) {
@@ -16220,17 +16250,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 return;
             }
             if (t.id) view.querySelectorAll('.hsc-model-field[data-key="' + t.id + '"], .hsc-model-field[data-url="' + t.id + '"]').forEach(function (f) { loadModelField(f, true); });
-        });
+        }, rootOpts);
         view.addEventListener('input', function (e) {
             if (e.target.closest && e.target.closest('.txtAiConnName')) refreshAiProviderSelects(view);
-        });
+        }, rootOpts);
 
         view.addEventListener('change', function (e) {
             var cb = e.target.closest('.chkShowApiKey');
             if (!cb) return;
             var input = view.querySelector('#' + cb.dataset.target);
             if (input) input.classList.toggle('api-key-shown', cb.checked);
-        });
+        }, rootOpts);
 
         view.addEventListener('click', function (e) {
             var header = e.target.closest('.settings-panel-toggle');
@@ -16247,12 +16277,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 }
                 return;
             }
-        });
+        }, rootOpts);
 
         view.addEventListener('click', function (e) {
             var btn = e.target.closest('.hsc-sub-tab-btn');
             if (btn) showSubTab(btn.getAttribute('data-hsc-tab'));
-        });
+        }, rootOpts);
 
         // Shows a Home Screen sub-tab (and runs its lazy loader).
         view._hscShowSubTab = function (target) { showSubTab(target); };
