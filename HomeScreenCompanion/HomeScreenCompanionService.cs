@@ -823,6 +823,8 @@ namespace HomeScreenCompanion
         public bool IgnoreMarkedAsWatched { get; set; }
         // Null in backups made before Gentle mode: the current setting is kept.
         public bool? GentleModeEnabled { get; set; }
+        // Null in backups made before "Real-time tagging" could be switched off: the current setting is kept.
+        public bool? RealTimeTaggingEnabled { get; set; }
         // Null in backups made before "Prioritize high quality": the current setting is kept.
         public bool? PrioritizeHighQuality { get; set; }
         public bool TopListMirrorCollections { get; set; }
@@ -4197,6 +4199,7 @@ public class HomeScreenCompanionService : IService
                     PreserveTagsOnEmptyResult = config.PreserveTagsOnEmptyResult,
                     IgnoreMarkedAsWatched     = config.IgnoreMarkedAsWatched,
                     GentleModeEnabled         = config.GentleModeEnabled,
+                    RealTimeTaggingEnabled    = config.RealTimeTaggingEnabled,
                     PrioritizeHighQuality     = config.PrioritizeHighQuality,
                     TopListMirrorCollections  = config.TopListMirrorCollections,
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
@@ -4357,6 +4360,7 @@ public class HomeScreenCompanionService : IService
                     config.PreserveTagsOnEmptyResult = s.PreserveTagsOnEmptyResult;
                     config.IgnoreMarkedAsWatched     = s.IgnoreMarkedAsWatched;
                     if (s.GentleModeEnabled != null) config.GentleModeEnabled = s.GentleModeEnabled.Value;
+                    if (s.RealTimeTaggingEnabled != null) config.RealTimeTaggingEnabled = s.RealTimeTaggingEnabled.Value;
                     if (s.PrioritizeHighQuality != null) config.PrioritizeHighQuality = s.PrioritizeHighQuality.Value;
                     mirrorChanged = config.TopListMirrorCollections != s.TopListMirrorCollections;
                     config.TopListMirrorCollections  = s.TopListMirrorCollections;

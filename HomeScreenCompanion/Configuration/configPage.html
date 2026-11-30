@@ -2104,6 +2104,14 @@
                             <div class="fieldDescription">Only count titles someone actually watched. Titles you just marked as watched are ignored by the Last Played and Popular rules and by the AI.</div>
                         </div>
 
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkRealTimeTaggingEnabled" />
+                                <span>Real-time tagging</span>
+                            </label>
+                            <div class="fieldDescription">When Emby adds or updates a movie or show that is on one of your External or AI lists, it gets the tag right away instead of at the next sync. Turn it off if your library is very large and scanned often: titles then get their tags at the next sync.</div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Syncs</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -3343,6 +3351,10 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">done_all</i>
                     <div><strong>Ignore titles only marked as watched</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — Off by default. Marking a title watched by hand gives it the same last-played date and play count as watching it, so a "recently played" rule picks it up although nobody watched it. With this on, <em>Last Played</em> and <em>Popular on this server</em> rules, and the titles an AI source gets as <em>recently watched</em>, count only titles that were actually played. It uses Emby's activity log; plays older than the log are counted as before.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">bolt</i>
+                    <div><strong>Real-time tagging</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — On by default. A movie or show that is on one of your External or AI lists gets the source's tag as soon as Emby adds or updates it, so a tag row shows a new title before the next sync. Collections and playlists still wait for the sync. Off: titles get their tags at the next sync. On a very large library that is scanned often, turning it off saves the server work. Top-list copies are linked to their movie either way.</div>
                 </div>
                 <div id="help-hide-libs" class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>

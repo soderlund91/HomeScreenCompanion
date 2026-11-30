@@ -46,6 +46,10 @@ namespace HomeScreenCompanion
         // Last Played / Popular rules and the AI's "recently watched": count only titles that were
         // really played (Emby's activity log), not ones only marked as watched. See PlaybackHistory.
         public bool IgnoreMarkedAsWatched { get; set; } = false;
+        // Settings > Tags & Collections: a title Emby adds or updates gets the tags of the External/AI
+        // lists it is on straight away (ServerEntryPoint + TagCacheManager). On by default, as it always
+        // was (owner, 2026-11-30, issue #52). Off: titles get their tags at the next sync.
+        public bool RealTimeTaggingEnabled { get; set; } = true;
         // Settings > Syncs: while someone is watching, runs space out their writes (GentleMode).
         // On by default (owner, 2026-11-10, also for existing installs). Off: every run goes at full
         // speed as if nobody watched.

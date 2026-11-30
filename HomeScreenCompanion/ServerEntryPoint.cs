@@ -240,6 +240,10 @@ namespace HomeScreenCompanion
                 if (RankedCollections.IsRankedPath(item.Path)) { RankedCopyGuard.QueueCopy(item); return; }
             }
 
+            // "Real-time tagging" off: the next sync tags the title (the cache is still filled, so
+            // switching it on again works straight away). Copies above are not tagging.
+            if (Plugin.Instance?.Configuration?.RealTimeTaggingEnabled == false) return;
+
             var ids = item.ProviderIds;
             if (ids == null || ids.Count == 0) return;
 

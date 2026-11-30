@@ -7522,6 +7522,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             PreserveTagsOnEmptyResult: view.querySelector('#chkPreserveTagsOnEmptyResult').checked,
             IgnoreMarkedAsWatched: view.querySelector('#chkIgnoreMarkedAsWatched').checked,
             GentleModeEnabled: view.querySelector('#chkGentleModeEnabled').checked,
+            RealTimeTaggingEnabled: view.querySelector('#chkRealTimeTaggingEnabled').checked,
             PrioritizeHighQuality: view.querySelector('#chkPrioritizeHighQuality').checked,
             TopListMirrorCollections: view.querySelector('#chkTopListMirrorCollections').checked,
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
@@ -7729,6 +7730,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         ExtendedConsoleOutput: 'Extended log', LogMissingItems: 'Log missing movies and shows',
         DryRunMode: 'Dry Run Mode', PreserveTagsOnEmptyResult: 'Preserve tags and collections on empty result',
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
+        RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
         TopListMirrorCollections: 'Show collections on top-list items', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles',
@@ -16075,6 +16077,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkPreserveTagsOnEmptyResult').checked = config.PreserveTagsOnEmptyResult || false;
                 view.querySelector('#chkIgnoreMarkedAsWatched').checked = !!config.IgnoreMarkedAsWatched;
                 view.querySelector('#chkGentleModeEnabled').checked = config.GentleModeEnabled !== false;
+                view.querySelector('#chkRealTimeTaggingEnabled').checked = config.RealTimeTaggingEnabled !== false;
                 view.querySelector('#chkPrioritizeHighQuality').checked = !!config.PrioritizeHighQuality;
                 updatePrioritizeQualityWarning(view);
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
