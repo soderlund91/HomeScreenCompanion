@@ -2143,7 +2143,7 @@
                                 <span>Show missing titles</span>
                             </label>
                             <div class="fieldDescription">Adds a Missing tab with the movies and shows on your External and AI lists that are not in your library, and the episodes your shows lack. It fills on the next sync. Episodes need a TMDb key.</div>
-                            <div class="hsc-callout warning" style="margin-top:8px;">
+                            <div class="hsc-callout warning" data-show-when="chkShowMissingTitles" style="margin-top:8px; display:none;">
                                 <i class="md-icon">schedule</i>
                                 <span>With this on, a sync can take longer: the episodes of every show on your lists are read from TMDb. The first sync takes the longest; after that only shows that are still running are read again.</span>
                             </div>
@@ -2155,7 +2155,7 @@
                                 <span>Hide Live TV recordings</span>
                             </label>
                             <div class="fieldDescription">Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders set under Live TV in Emby, or in Emby's default recording folder.</div>
-                            <div class="hsc-callout warning" style="margin-top:8px;">
+                            <div class="hsc-callout warning" data-show-when="chkHideLiveTvRecordings" style="margin-top:8px; display:none;">
                                 <i class="md-icon">warning</i>
                                 <span>If you save recordings in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch, not only the recordings.</span>
                             </div>
@@ -2204,7 +2204,7 @@
                                 <span>Prioritize high quality</span>
                             </label>
                             <div class="fieldDescription">When the same movie is in your library more than once (versions, or copies in different libraries), collections, playlists and top-lists use the best copy: highest resolution, then Dolby Vision or HDR, then bitrate. Off: the first copy. Tags still go on every copy.</div>
-                            <div class="prioritize-quality-warning hsc-callout warning" style="margin-top:8px; display:none;">
+                            <div class="prioritize-quality-warning hsc-callout warning" data-show-when="chkPrioritizeHighQuality" style="margin-top:8px; display:none;">
                                 <i class="md-icon">warning</i>
                                 <span>Users who can't open the library with the best copy may not see the movie in collections and playlists. A top-list plays the best file, also for users who only have the lower-quality libraries. Turning this on or off swaps the copies at the next sync.</span>
                             </div>
@@ -2244,7 +2244,7 @@
                                 <span>Ranked collections — movies only (experimental)</span>
                             </label>
                             <div class="fieldDescription">Adds "Keep the list order" to collections, so a collection shows its movies in list order.</div>
-                            <div class="ranked-collections-warning hsc-callout warning" style="margin-top:8px;">
+                            <div class="ranked-collections-warning hsc-callout warning" data-show-when="chkRankedCollectionsEnabled" style="margin-top:8px; display:none;">
                                 <i class="md-icon">warning</i>
                                 <span><strong>Experimental.</strong> Makes a hidden extra library for each collection that keeps the list order. Turning it off removes it again.</span>
                             </div>

@@ -9733,10 +9733,13 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         return ['movies', 'shows', 'export'].indexOf(k) >= 0 ? k : 'movies';
     }
 
-    // "Prioritize high quality": its known limits show while it is ticked.
-    function updatePrioritizeQualityWarning(view) {
-        var on = view.querySelector('#chkPrioritizeHighQuality').checked;
-        view.querySelector('.prioritize-quality-warning').style.display = on ? '' : 'none';
+    // A setting's warning (data-show-when="<checkbox id>") shows only while that box is ticked:
+    // Prioritize high quality, Show missing titles, Hide Live TV recordings, Ranked collections.
+    function updateCheckedWarnings(view) {
+        Array.prototype.forEach.call(view.querySelectorAll('[data-show-when]'), function (el) {
+            var chk = view.querySelector('#' + el.getAttribute('data-show-when'));
+            el.style.display = chk && chk.checked ? '' : 'none';
+        });
     }
 
     // The file options show only with "Keep the list in a file" on.
@@ -15028,7 +15031,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var settingsTab = view.querySelector('#tabSettings');
             settingsTab.addEventListener('input',  changeHandler, { signal: _signal });
             settingsTab.addEventListener('change', changeHandler, { signal: _signal });
-            view.querySelector('#chkPrioritizeHighQuality').addEventListener('change', function () { updatePrioritizeQualityWarning(view); }, { signal: _signal });
+            settingsTab.addEventListener('change', function () { updateCheckedWarnings(view); }, { signal: _signal });
             // The Missing tab's Export panel is saved with the settings.
             var mtExport = view.querySelector('#mtExportPanel');
             mtExport.addEventListener('input',  changeHandler, { signal: _signal });
@@ -16154,7 +16157,6 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkGentleModeEnabled').checked = config.GentleModeEnabled !== false;
                 view.querySelector('#chkRealTimeTaggingEnabled').checked = config.RealTimeTaggingEnabled !== false;
                 view.querySelector('#chkPrioritizeHighQuality').checked = !!config.PrioritizeHighQuality;
-                updatePrioritizeQualityWarning(view);
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
@@ -16169,6 +16171,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 updateMissingExportUi(view);
                 view.querySelector('#chkRankedCollectionsEnabled').checked = config.RankedCollectionsEnabled || false;
                 view.querySelector('#chkShowAdvancedBadges').checked = config.ShowAdvancedBadges !== false;
+                updateCheckedWarnings(view); // after every settings checkbox is set
                 if (view.querySelector('#txtSearchTags')) {
                     view.querySelector('#txtSearchTags').value = '';
                     view.querySelector('#btnClearSearch').style.display = 'none';
