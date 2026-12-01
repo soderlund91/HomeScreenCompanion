@@ -1116,6 +1116,24 @@
         }
         .hsc-section-title { margin: 0 0 8px 0; }
         .hsc-section-title + .textMuted, .hsc-section-title + p { margin-top: 0; }
+        /* A part of a source's Source tab that is not the source itself (Filters, Title selection):
+           tinted panel with an eyebrow heading and a one-line caption (DESIGN.md info-box, 8px). */
+        .hsc-sub-panel {
+            margin: 18px 0 14px 0;
+            padding: 14px 16px;
+            background: var(--hsc-tint-1);
+            border: 1px solid var(--hsc-hairline);
+            border-radius: 8px;
+        }
+        .hsc-sub-panel-caption { font-size: 0.8em; opacity: 0.7; margin: 2px 0 14px 0; }
+        /* Expandable panel (Filters, Title selection): the heading opens and closes it. */
+        .hsc-sub-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .hsc-sub-panel-chevron { display: none; flex: 0 0 auto; opacity: 0.7; transition: transform 0.2s; }
+        .hsc-collapsible > .hsc-sub-panel-head { cursor: pointer; user-select: none; }
+        .hsc-collapsible > .hsc-sub-panel-head .hsc-sub-panel-chevron { display: inline-block; }
+        .hsc-collapsible.is-open > .hsc-sub-panel-head .hsc-sub-panel-chevron { transform: rotate(180deg); }
+        .hsc-collapsible:not(.is-open) > .hsc-sub-panel-body { display: none; }
+        .hsc-collapsible:not(.is-open) > .hsc-sub-panel-head .hsc-sub-panel-caption { margin-bottom: 0; }
         /* Small group label above a list (DESIGN.md eyebrow) */
         .hsc-eyebrow {
             font-size: 0.75em;
@@ -2703,7 +2721,7 @@
                 </div>
                 <div id="help-more-randompick" class="help-feature-row">
                     <i class="md-icon help-feat-icon">shuffle</i>
-                    <div><strong>Pinned titles and Random pick</strong> — on the Source tab of every source type that tags titles (not <em>Rotating from existing</em> or <em>Your Next Watch</em>).
+                    <div><strong>Pinned titles and Random pick</strong> — in the <em>Title selection</em> panel at the bottom of the Source tab, on every source type that tags titles (not <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em> or <em>Your Next Watch</em>).
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li><em>Pinned titles</em> (Advanced): search and add any movie or show in your library. They always get the source's tag, collection and playlist, even when the source itself does not have them. The source's filters and blacklist do not take them out.</li>
                             <li>A pinned title stays pinned when Emby makes it a new item (a replaced file or a moved folder): the next sync finds it again by its IMDb, TMDb or TVDb id, always the library's own item, never one of HSC's copies. A title that is nowhere in the library stays in the list as <em>Not found</em>.</li>
@@ -2745,7 +2763,7 @@
                 </div>
                 <div id="help-more-filters" class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_list</i>
-                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has <em>Add filters (optional)</em> at the bottom of its Source tab. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. On External, Local and Manual sources the filters are applied before <em>Max</em>, so the limit counts only titles that pass; on an AI source they are applied to the titles found, which can leave fewer than <em>Max items</em>.</div>
+                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. On External, Local and Manual sources the filters are applied before <em>Max</em>, so the limit counts only titles that pass; on an AI source they are applied to the titles found, which can leave fewer than <em>Max items</em>.</div>
                 </div>
                 <!-- 2b. YOUR NEXT WATCH -->
                 <div id="help-sec-2b" class="help-section">
