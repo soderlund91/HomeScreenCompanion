@@ -306,6 +306,8 @@ namespace HomeScreenCompanion
 
                 TagCacheManager.Instance.Initialize(Plugin.Instance.DataFolderPath, _jsonSerializer);
                 TagCacheManager.Instance.ClearCache();
+                // Real-time tagging may put back a tag something else keeps removing again (its guard starts over).
+                if (!dryRun) RealTimeTagger.ForgetHistory();
 
                 double step = 30.0 / (config.Tags.Count > 0 ? config.Tags.Count : 1);
                 double currentProgress = 0;
@@ -747,7 +749,8 @@ namespace HomeScreenCompanion
                                 CountsTowardLimit(imdbLookup, blacklist, passesFilters));
                             fetchTimer.Stop();
                             fetchError = fetcher.LastError;
-                            // Entries of a JSON list left out (see ListFetcher.LastNote): a warning, not a failure.
+                            // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
+                            // (see ListFetcher.LastNote): a warning, not a failure.
                             if (fetcher.LastNote != null) gs.Warnings.Add($"{tagConfig.Url!.Trim()}: {fetcher.LastNote}");
                             // Empty with "Preserve…" on: the URL's last good entries stand in for it (see LastGoodLists).
                             if (items.Count > 0) { if (!dryRun) LastGoodLists.Save(tagConfig.Url!, items, _jsonSerializer); }
@@ -2582,7 +2585,8 @@ namespace HomeScreenCompanion
                         var items = await fetcher.FetchItems(src.Url, srcLimit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, cancellationToken,
                             CountsTowardLimit(imdbLookup, blacklist, passesFilters));
                         fetchTimer.Stop();
-                        // Entries of a JSON list left out (see ListFetcher.LastNote): a warning, not a failure.
+                        // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
+                        // (see ListFetcher.LastNote): a warning, not a failure.
                         if (fetcher.LastNote != null) gs.Warnings.Add($"{src.Url.Trim()}: {fetcher.LastNote}");
                         // Empty with "Preserve…" on: the URL's last good entries stand in for it (see LastGoodLists).
                         if (items.Count > 0) { if (_preview == null && !dryRun) LastGoodLists.Save(src.Url, items, _jsonSerializer); }
@@ -4436,8 +4440,17 @@ namespace HomeScreenCompanion
                     .Concat((config.TopLists ?? new List<TopListHomeSection>()).Select(t => (t.TagName ?? "").Trim()))
                     .Where(t => t.Length > 0);
                 _popularity ??= new PopularityCounter(_libraryManager, _userManager, _userDataManager);
+                var titles = matchableItems.Where(i => i.LocationType == LocationType.FileSystem).ToList();
+                // Hide Live TV recordings (Settings > Features): recordings are neither picked nor read as taste.
+                if (config.HideLiveTvRecordings)
+                {
+                    var recordings = LiveTvRecordings.Load(_libraryManager, Plugin.AppPaths, m => _log.Debug("  " + m));
+                    int before = titles.Count;
+                    titles.RemoveAll(recordings.Contains);
+                    _log.Debug($"  Next Watch: {before - titles.Count} Live TV recording(s) left out  ·  folders: {string.Join(", ", recordings.Folders)}");
+                }
                 _nextWatch = new NextWatchRecommender(_libraryManager, _userManager, _popularity,
-                    matchableItems.Where(i => i.LocationType == LocationType.FileSystem), ignoredTags, m => _log.Debug("  " + m));
+                    titles, ignoredTags, m => _log.Debug("  " + m));
             }
             var prepTimer = System.Diagnostics.Stopwatch.StartNew();
             _nextWatch.EnsurePrepared();

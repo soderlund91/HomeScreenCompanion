@@ -70,6 +70,18 @@ namespace HomeScreenCompanion
         /// e.g. JSON-list entries left out because they could not be told apart. Null when there is none.</summary>
         public string? LastNote { get; private set; }
 
+        // The HTTP status of a failed request, when it had one.
+        private static int? StatusCode(Exception ex)
+        {
+            try
+            {
+                var code = ex.GetType().GetProperty("StatusCode")?.GetValue(ex);
+                if (code != null) return Convert.ToInt32(code);
+            }
+            catch { }
+            return null;
+        }
+
         // A failed request as the log should show it: the HTTP status when there is one.
         private static string Describe(Exception ex)
         {
@@ -320,6 +332,8 @@ namespace HomeScreenCompanion
             public string? Endpoint { get; set; }
             public string? MediaType { get; set; }
             public string FullUrl { get; set; } = null!;
+            // A list page HSC cannot read, and why (an unknown preset on the website).
+            public string? Error { get; set; }
         }
 
         private TmdbApiTarget? ExtractTmdbApiTarget(string url)
@@ -354,17 +368,12 @@ namespace HomeScreenCompanion
                         return new TmdbApiTarget { FullUrl = $"https://api.themoviedb.org/3/collection/{id}", MediaType = "movie" };
                 }
 
-                if (segments.Count >= 1 && (segments[0] == "movie" || segments[0] == "tv"))
-                {
-                    string type = segments[0];
-                    string category = segments.Count > 1 ? segments[1].Replace("-", "_") : "popular";
-
-                    var validCategories = new[] { "popular", "top_rated", "now_playing", "upcoming", "on_the_air", "airing_today" };
-                    if (validCategories.Contains(category))
-                    {
-                        return new TmdbApiTarget { Endpoint = $"{type}/{category}", MediaType = type };
-                    }
-                }
+                // Any other list page of the website (themoviedb.org/movie, /tv/on-the-air, /keyword/…/movie,
+                // ?discover_preset=…, with or without filters): what the website shows, see TmdbWebLinks.
+                var discover = TmdbWebLinks.DiscoverUrl(uri, DateTime.Today, TmdbWebLinks.Country(Plugin.Instance?.Configuration),
+                    out var webType, out var webError);
+                if (webError != null) return new TmdbApiTarget { Error = webError };
+                if (discover != null) return new TmdbApiTarget { FullUrl = discover, MediaType = webType };
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return null;
@@ -376,6 +385,7 @@ namespace HomeScreenCompanion
 
             var target = ExtractTmdbApiTarget(url);
             if (target == null) { LastError = "this TMDb URL is not a list or category HSC can read"; return new List<ExternalItemDto>(); }
+            if (target.Error != null) { LastError = target.Error; return new List<ExternalItemDto>(); }
 
             var all = new List<ExternalItemDto>();
             int page = 1;
@@ -442,6 +452,16 @@ namespace HomeScreenCompanion
                     }
                     catch (Exception ex)
                     {
+                        // TMDb serves only so many pages of a list (500 today) and answers the next one with
+                        // HTTP 400 "Invalid page", not with an empty page. Page 1 with the same address was
+                        // read, so a 400 on a later page is that limit: the list ends there, nothing failed.
+                        // No page number is assumed, so a higher limit later is read as far as TMDb goes.
+                        if (page > 1 && StatusCode(ex) == 400)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            LastNote = $"TMDb gives no more than {page - 1} pages of this list; the {all.Count} titles on them were read";
+                            break;
+                        }
                         return PageFailed(all, page, ex, cancellationToken);
                     }
                 }

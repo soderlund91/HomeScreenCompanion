@@ -1871,9 +1871,14 @@
                                     </div>
                                 </div>
                                 <div class="inputContainer" style="margin-top: 12px;">
+                                    <label class="selectLabel" for="selTmdbCountry">Country for website pages</label>
+                                    <select is="emby-select" id="selTmdbCountry"><option value="">Emby's country</option></select>
+                                    <div class="fieldDescription">A page from the TMDb website (themoviedb.org/movie, /tv/on-the-air, a keyword or genre page …) gives the titles a browser in this country sees there: In Theatres and Coming Soon are that country's cinema releases, and the TV pages and streaming picks show what can be watched there. Emby's country is the one under Emby's Metadata settings. A link that names a country itself (<code>watch_region</code>, <code>region</code>) uses that one.</div>
+                                </div>
+                                <div class="inputContainer" style="margin-top: 12px;">
                                     <label class="selectLabel" for="numTmdbMaxItems">Max entries per list</label>
                                     <input is="emby-input" type="number" min="0" step="1" id="numTmdbMaxItems" placeholder="1000" />
-                                    <div class="fieldDescription">At most this many entries are read from one TMDb list, however high a source's Max is. Default 1,000; 0 = no limit (the whole list). TMDb is read 20 entries per request, plus one request per title, so a high number makes a sync slow.</div>
+                                    <div class="fieldDescription">At most this many entries are read from one TMDb list, however high a source's Max is. Default 1,000; 0 = no limit (the whole list, as far as TMDb gives it: 10,000 entries today). TMDb is read 20 entries per request, plus one request per title, so a high number makes a sync slow.</div>
                                 </div>
                             </div>
                         </div>
@@ -2104,6 +2109,14 @@
                             <div class="fieldDescription">Only count titles someone actually watched. Titles you just marked as watched are ignored by the Last Played and Popular rules and by the AI.</div>
                         </div>
 
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkRealTimeTaggingEnabled" />
+                                <span>Real-time tagging</span>
+                            </label>
+                            <div class="fieldDescription">When Emby adds or updates a movie or show that is on one of your External or AI lists, it gets the tag right away instead of at the next sync. Turn it off if your library is very large and scanned often: titles then get their tags at the next sync.</div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Syncs</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -2130,9 +2143,21 @@
                                 <span>Show missing titles</span>
                             </label>
                             <div class="fieldDescription">Adds a Missing tab with the movies and shows on your External and AI lists that are not in your library, and the episodes your shows lack. It fills on the next sync. Episodes need a TMDb key.</div>
-                            <div class="hsc-callout warning" style="margin-top:8px;">
+                            <div class="hsc-callout warning" data-show-when="chkShowMissingTitles" style="margin-top:8px; display:none;">
                                 <i class="md-icon">schedule</i>
                                 <span>With this on, a sync can take longer: the episodes of every show on your lists are read from TMDb. The first sync takes the longest; after that only shows that are still running are read again.</span>
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkHideLiveTvRecordings" />
+                                <span>Hide Live TV recordings</span>
+                            </label>
+                            <div class="fieldDescription">Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders set under Live TV in Emby, or in Emby's default recording folder.</div>
+                            <div class="hsc-callout warning" data-show-when="chkHideLiveTvRecordings" style="margin-top:8px; display:none;">
+                                <i class="md-icon">warning</i>
+                                <span>If you save recordings in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch, not only the recordings.</span>
                             </div>
                         </div>
                     </div>
@@ -2179,7 +2204,7 @@
                                 <span>Prioritize high quality</span>
                             </label>
                             <div class="fieldDescription">When the same movie is in your library more than once (versions, or copies in different libraries), collections, playlists and top-lists use the best copy: highest resolution, then Dolby Vision or HDR, then bitrate. Off: the first copy. Tags still go on every copy.</div>
-                            <div class="prioritize-quality-warning hsc-callout warning" style="margin-top:8px; display:none;">
+                            <div class="prioritize-quality-warning hsc-callout warning" data-show-when="chkPrioritizeHighQuality" style="margin-top:8px; display:none;">
                                 <i class="md-icon">warning</i>
                                 <span>Users who can't open the library with the best copy may not see the movie in collections and playlists. A top-list plays the best file, also for users who only have the lower-quality libraries. Turning this on or off swaps the copies at the next sync.</span>
                             </div>
@@ -2219,7 +2244,7 @@
                                 <span>Ranked collections — movies only (experimental)</span>
                             </label>
                             <div class="fieldDescription">Adds "Keep the list order" to collections, so a collection shows its movies in list order.</div>
-                            <div class="ranked-collections-warning hsc-callout warning" style="margin-top:8px;">
+                            <div class="ranked-collections-warning hsc-callout warning" data-show-when="chkRankedCollectionsEnabled" style="margin-top:8px; display:none;">
                                 <i class="md-icon">warning</i>
                                 <span><strong>Experimental.</strong> Makes a hidden extra library for each collection that keeps the list order. Turning it off removes it again.</span>
                             </div>
@@ -2646,7 +2671,7 @@
                             <li><strong>Matching</strong> — titles are matched by their <strong>IMDb id</strong>, so your library items need IMDb ids (Emby's metadata usually adds them). A title on the list without an IMDb id is skipped. TMDb entries are looked up to find their IMDb id.</li>
                             <li><strong>Trakt</strong> — needs a <strong>Trakt Client ID</strong> in the Settings tab. Public user lists work, and so do Trakt's own lists that its API offers, such as <code>trakt.tv/movies/trending</code> or <code>/shows/popular</code>.</li>
                             <li><strong>MDBList</strong> — public lists work without a key; private lists need the <strong>MDBList API Key</strong>. MDBList's official lists (<code>/lists/official/…</code>) are always read without the key.</li>
-                            <li><strong>TMDb</strong>, two ways: <em>your own lists</em> — paste the URL of any public or private list you made on themoviedb.org; or <em>API endpoints</em> — paste a direct TMDb API URL (e.g. popular movies, top-rated, now-playing, or a specific collection). Both need a <strong>TMDb API Read Access Token</strong> in the Settings tab.</li>
+                            <li><strong>TMDb</strong>: <em>your own lists</em> — paste the URL of any public or private list you made on themoviedb.org; <em>API endpoints</em> — paste a direct TMDb API URL (e.g. popular movies, top-rated, now-playing, or a specific collection); or <em>a page from the website</em> — Popular, Top Rated, In Theatres, Coming Soon, the TV pages, a keyword, genre, company or network page, a preset such as Hidden Gems, or a link with filters such as <code>themoviedb.org/movie?with_keywords=…</code>: you get the titles the page shows in a browser, in the same order, with every filter in the link (language included). Pages that depend on the country use <em>Country for website pages</em> under TMDb in Settings. All of them need a <strong>TMDb API Read Access Token</strong> in the Settings tab. TMDb itself gives no more than 500 pages of a list today (10,000 titles): with TMDb's <em>Max entries per list</em> in Settings set higher or to 0, the run log says when a list is cut there.</li>
                             <li><strong>JSON list</strong> — any other http(s) URL that returns JSON, such as a site's JSON export of a list. The JSON is a list, or an object with the list in <code>items</code>, <code>results</code>, <code>movies</code>, <code>shows</code> or <code>data</code>. Each entry needs an IMDb id (<code>imdb_id</code>, <code>imdb</code> or <code>imdbId</code>) or a TMDb id (<code>tmdb_id</code>, <code>tmdb</code>, <code>tmdbId</code> or <code>id</code>); <code>title</code>, <code>year</code> and <code>type</code> are read when there. No key is needed. Entries with a TMDb id only are looked up with the <strong>TMDb API Read Access Token</strong>. TMDb numbers movies and shows apart, so for an entry without a type the plugin takes the movie or the show whose title and year match the list; when that cannot be told, the entry is left out and the run log says so. Give such entries a <code>type</code> (<code>movie</code> or <code>show</code>) to be sure.</li>
                             <li><strong>Test</strong> next to a URL checks that the list can be read; <em>Preview</em> shows which titles on the list are in your library and which are not. Titles that are not in your library get their poster, year and type from TMDb (with the TMDb token in Settings) or else from Emby's own metadata search.</li>
                             <li>If a site cannot be reached, the run log says why. Turn on <em>Preserve tags and collections on empty result</em> (Settings) to keep the old titles when a list comes back empty.</li>
@@ -2745,7 +2770,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_alt</i>
-                    <div><strong>What it can pick</strong> — movies and shows the user can open (their library access and parental rating apply), that they have <strong>not watched or started</strong>, one per film (a second version of the same film is never picked). Blacklisted titles and the source's own filters (for example <em>Media Type</em> to keep it to movies or shows) apply too.</div>
+                    <div><strong>What it can pick</strong> — movies and shows the user can open (their library access and parental rating apply), that they have <strong>not watched or started</strong>, one per film (a second version of the same film is never picked). Blacklisted titles and the source's own filters (for example <em>Media Type</em> to keep it to movies or shows) apply too. To keep Live TV recordings out, turn on <em>Hide Live TV recordings</em> in Settings.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">join_inner</i>
@@ -3293,7 +3318,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">movie</i>
-                    <div><strong>TMDb API Read Access Token</strong> — Needed for every TMDb source: your own lists (public or private) and TMDb API endpoints (e.g. popular movies, top-rated, now-playing). Get your token at <a href="https://www.themoviedb.org/settings/api" target="_blank" class="help-link">themoviedb.org/settings/api</a> — scroll to <em>API Read Access Token</em> and copy the long token (not the short API Key).</div>
+                    <div><strong>TMDb API Read Access Token</strong> — Needed for every TMDb source: your own lists (public or private), TMDb API endpoints (e.g. popular movies, top-rated, now-playing) and pages from the TMDb website. Get your token at <a href="https://www.themoviedb.org/settings/api" target="_blank" class="help-link">themoviedb.org/settings/api</a> — scroll to <em>API Read Access Token</em> and copy the long token (not the short API Key). Right under it, <em>Country for website pages</em> picks the country a website page is read for (empty = Emby's country).</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">code</i>
@@ -3344,9 +3369,17 @@
                     <i class="md-icon help-feat-icon">done_all</i>
                     <div><strong>Ignore titles only marked as watched</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — Off by default. Marking a title watched by hand gives it the same last-played date and play count as watching it, so a "recently played" rule picks it up although nobody watched it. With this on, <em>Last Played</em> and <em>Popular on this server</em> rules, and the titles an AI source gets as <em>recently watched</em>, count only titles that were actually played. It uses Emby's activity log; plays older than the log are counted as before.</div>
                 </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">bolt</i>
+                    <div><strong>Real-time tagging</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — On by default. A movie or show that is on one of your External or AI lists gets the source's tag as soon as Emby adds or updates it, so a tag row shows a new title before the next sync. Collections and playlists still wait for the sync. Off: titles get their tags at the next sync. On a very large library that is scanned often, turning it off saves the server work. Top-list copies are linked to their movie either way.</div>
+                </div>
                 <div id="help-hide-libs" class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
                     <div><strong>Hide HSC libraries</strong> <span style="opacity:0.6;">(Features)</span> — On by default. Keeps the libraries HSC creates — those of top-lists and of ranked collections — out of every user's sidebar, "My Media" tiles and "Latest" rows; only their top-list rows and collections show them. TV show top-list libraries are always kept out of Latest, Continue Watching and Next Up, and ranked-collection libraries out of every other home row, whatever this setting is.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">live_tv</i>
+                    <div><strong>Hide Live TV recordings</strong> <span style="opacity:0.6;">(Features)</span> — Off by default. Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders chosen under Live TV in Emby's settings, or in Emby's default recording folder. If recordings are saved in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch.</div>
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
