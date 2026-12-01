@@ -60,6 +60,9 @@ namespace HomeScreenCompanion
         internal static bool IsShows(string? contentType) =>
             string.Equals(contentType, ContentTypeShows, StringComparison.OrdinalIgnoreCase);
 
+        internal static bool OmitGenresAndStudios =>
+            Plugin.Instance?.Configuration?.TopListOmitGenresAndStudios == true;
+
         internal static string? TopListsFolder
         {
             get
@@ -301,8 +304,11 @@ namespace HomeScreenCompanion
             Tag(sb, "mpaa", series.OfficialRating);
             if (series.CommunityRating.HasValue)
                 Tag(sb, "rating", series.CommunityRating.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            foreach (var g in series.Genres ?? Array.Empty<string>()) Tag(sb, "genre", g);
-            foreach (var s in series.Studios ?? Array.Empty<string>()) Tag(sb, "studio", s);
+            if (!OmitGenresAndStudios)
+            {
+                foreach (var g in series.Genres ?? Array.Empty<string>()) Tag(sb, "genre", g);
+                foreach (var s in series.Studios ?? Array.Empty<string>()) Tag(sb, "studio", s);
+            }
             Tag(sb, "imdbid", series.GetProviderId("Imdb"));
             Tag(sb, "tvdbid", series.GetProviderId("Tvdb"));
             Tag(sb, "tmdbid", series.GetProviderId("Tmdb"));
@@ -512,8 +518,10 @@ namespace HomeScreenCompanion
             if (isSeries)
             {
                 if (copy.Tagline != original.Tagline) { copy.Tagline = original.Tagline; changed = true; }
-                if (!SameSet(copy.Genres, original.Genres)) { copy.Genres = (original.Genres ?? Array.Empty<string>()).ToArray(); changed = true; }
-                if (!SameSet(copy.Studios, original.Studios)) { copy.Studios = (original.Studios ?? Array.Empty<string>()).ToArray(); changed = true; }
+                var targetGenres = OmitGenresAndStudios ? Array.Empty<string>() : (original.Genres ?? Array.Empty<string>());
+                var targetStudios = OmitGenresAndStudios ? Array.Empty<string>() : (original.Studios ?? Array.Empty<string>());
+                if (!SameSet(copy.Genres, targetGenres)) { copy.Genres = targetGenres.ToArray(); changed = true; }
+                if (!SameSet(copy.Studios, targetStudios)) { copy.Studios = targetStudios.ToArray(); changed = true; }
             }
             return changed;
         }
