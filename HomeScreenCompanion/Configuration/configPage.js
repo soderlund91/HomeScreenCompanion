@@ -3302,11 +3302,26 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // Same layout as the other Source tab sections: a bold heading, the search field and list of
     // the Manual List, then one row of inline controls (as the Max items rows). Pinned titles are
     // Advanced, Random pick Basic (owner 2026-11-17).
+    // A Manual List needs neither (owner 2026-12-01): the box is hidden there, except on a source
+    // that already uses one of them, so nothing changes after an update and it can be turned off.
+    // The server still applies both to a Manual List (RandomPick.Applies).
+    function pinPickShown(type, inUse) {
+        return randomPickApplies(type) && (type !== 'Manual' || inUse);
+    }
+    function pinPickInUse(row) {
+        return !!(row.querySelector('.chkRandomPick') || {}).checked || readPinnedIds(row).length > 0;
+    }
+    // Its own panel with a small heading, so it reads as separate from the source's settings above
+    // but still part of the source (owner 2026-12-01).
     function pinPickHtml(t, type) {
         var every = randomPickEvery(t.RandomPickEvery);
-        return '<div class="source-pinned-container" data-pinned-ids="' + encodeURIComponent(JSON.stringify(t.PinnedItemIds || [])) + '"' +
-                ' style="display:' + (randomPickApplies(type) ? 'block' : 'none') + '; margin-top:14px; padding-top:14px; margin-bottom:14px; border-top:1px solid var(--hsc-hairline);">' +
-            '<div class="hsc-adv" data-adv="pinned" style="margin-bottom:14px;">' +
+        var inUse = !!t.RandomPick || (t.PinnedItemIds || []).length > 0;
+        // Expandable (owner 2026-12-01): open when the source uses it, closed otherwise.
+        return '<div class="source-pinned-container hsc-sub-panel hsc-collapsible' + (inUse ? ' is-open' : '') + '" data-pinned-ids="' + encodeURIComponent(JSON.stringify(t.PinnedItemIds || [])) + '"' +
+                ' style="display:' + (pinPickShown(type, inUse) ? 'block' : 'none') + ';">' +
+            subPanelHeadHtml('Title selection', 'Decide which titles the source uses.', inUse, '') +
+            '<div class="hsc-sub-panel-body">' +
+            '<div class="hsc-adv" data-adv="pinned" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--hsc-hairline);">' +
             '<p style="margin:0 0 10px 0; font-size:0.9em; font-weight:bold; opacity:0.7;">Pinned titles' + ADV_BADGE + '</p>' +
             '<div style="position:relative; margin-bottom:10px;">' +
                 '<input is="emby-input" type="text" class="txtManualSearch" autocomplete="off" label="Add a movie or show" placeholder="Type to search…" />' +
@@ -3325,8 +3340,63 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         RANDOM_PICK_EVERY.map(function (o) { return '<option value="' + o[0] + '"' + (every === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
                     '</select></span>' +
             '</div>' +
-            '<div class="fieldDescription">Picks Max items at random from everything the source finds, a new pick each hour, day or week (server time). Not on a source that makes a top-list. With <em>Keep the list order</em> at most once a day.</div>' +
+            '<div class="fieldDescription"><strong>Off:</strong> Gets the first titles from the source. This can give a static list if the source rarely changes its titles (often the case with a Smart Playlist).<br>' +
+                '<strong>On:</strong> Max items are picked at random from everything the source finds, with a new pick each hour, day or week. Does not apply to top-lists.</div>' +
+            '</div>' +
         '</div>';
+    }
+    // The heading of an expandable panel: eyebrow title, caption and a chevron (shown only while the
+    // panel has .hsc-collapsible). The heading itself opens and closes it (row click handler).
+    function subPanelHeadHtml(title, caption, open, extraClass) {
+        return '<div class="hsc-sub-panel-head' + (extraClass ? ' ' + extraClass : '') + '" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+            '<div><div class="hsc-eyebrow">' + title + '</div><div class="hsc-sub-panel-caption">' + caption + '</div></div>' +
+            '<i class="md-icon hsc-sub-panel-chevron">expand_more</i></div>';
+    }
+    // Opens or closes an expandable panel. Opening Filters with no filters yet does what Add
+    // filters did: shows the filter list with an empty group.
+    function setSubPanelOpen(row, panel, open) {
+        panel.classList.toggle('is-open', open);
+        var head = panel.querySelector(':scope > .hsc-sub-panel-head');
+        if (head) head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open && panel.classList.contains('mi-filter-panel')) {
+            var toggle = panel.querySelector('.mi-toggle-row');
+            if (toggle && toggle.style.display !== 'none') { var b = toggle.querySelector('.btnToggleAdditionalFilters'); if (b) b.click(); }
+        }
+    }
+    // The optional filters of a source that is not a Smart Playlist sit in their own panel, like
+    // Title selection (owner 2026-12-01). A Smart Playlist is made of its filters: no panel there.
+    // TRIAL (owner 2026-12-01): each type's own settings in a panel too. On a Smart Playlist the
+    // filters are the source, so they move into its panel; on the other types they follow it.
+    function setFilterPanel(row, type) {
+        var panel = row.querySelector('.mi-filter-panel');
+        if (!panel) return;
+        var isPanel = type !== 'MediaInfo';
+        panel.classList.toggle('hsc-sub-panel', isPanel);
+        panel.classList.toggle('hsc-collapsible', isPanel);
+        var head = panel.querySelector('.mi-filter-panel-head');
+        if (head) head.style.display = isPanel ? '' : 'none';
+        // Expandable: open while its filter list is shown (filters in use, or opened by hand).
+        if (isPanel) {
+            var body = panel.querySelector('.mi-filter-body');
+            setSubPanelOpen(row, panel, !!body && body.style.display !== 'none');
+        }
+        var src = row.querySelector('.mi-source-panel');
+        if (!src) return;
+        src.style.display = type === 'MediaInfo' || type === 'NextWatch' ? 'block' : 'none';
+        var srcHead = src.querySelector('.mi-source-head');
+        if (srcHead) srcHead.textContent = type === 'NextWatch' ? 'Your Next Watch' : 'Rules';
+        if (type === 'MediaInfo') { if (panel.parentElement !== src) src.appendChild(panel); }
+        else if (panel.parentElement === src) src.parentElement.insertBefore(panel, src.nextElementSibling);
+        // A Manual List needs neither Max items nor filters (owner 2026-12-01): hidden there, except
+        // on a source that already uses them (Max above 0, a filter rule), like Title selection.
+        // Hidden values are still saved, so nothing changes after an update.
+        var isManual = type === 'Manual';
+        panel.style.display = isManual && !manualFiltersInUse(row) ? 'none' : '';
+        var limitRow = row.querySelector('.manual-limit-row');
+        if (limitRow) limitRow.style.display = isManual && readManualLimit(row) <= 0 ? 'none' : 'flex';
+    }
+    function manualFiltersInUse(row) {
+        return Array.from(row.querySelectorAll('.mediainfo-filter-list .selMiProperty')).some(function (s) { return !!s.value; });
     }
     function readRandomPick(row) {
         var on = row.querySelector('.chkRandomPick'), every = row.querySelector('.selRandomPickEvery');
@@ -3419,9 +3489,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var startDay = t.RotationStartDay || '', order = t.RotationOrder || 'List';
         function opt(v, label, cur) { return '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + label + '</option>'; }
         var items = (t.RotationItems || []).length ? t.RotationItems : [{ Kind: 'Collection', Value: '', Name: '' }];
-        return '<div class="rot-item-list" style="margin-top:10px;">' + items.map(function (i) { return rotationItemHtml(i.Kind || 'Collection', i.Value, i.Name); }).join('') + '</div>' +
+        return '<div class="hsc-sub-panel">' +
+            '<div class="hsc-eyebrow" style="margin-bottom:10px;">Rotates between</div>' +
+            '<div class="rot-item-list">' + items.map(function (i) { return rotationItemHtml(i.Kind || 'Collection', i.Value, i.Name); }).join('') + '</div>' +
             '<div class="fieldDescription" style="margin-bottom:10px;">The name is what <code>{name}</code> becomes in the row\'s title. Leave it empty to use the item\'s own name.</div>' +
-            '<div style="margin-bottom:15px;"><button is="emby-button" type="button" class="raised btnRotAdd hsc-btn-dashed" style="width:100%;"><i class="md-icon" style="margin-right:5px;">add</i>Add another</button></div>' +
+            '<div><button is="emby-button" type="button" class="raised btnRotAdd hsc-btn-dashed" style="width:100%;"><i class="md-icon" style="margin-right:5px;">add</i>Add another</button></div>' +
+            '</div>' +
+            // When and in which order it changes: its own panel, apart from what it rotates (owner 2026-12-01).
+            '<div class="rot-schedule-panel hsc-sub-panel">' +
+            '<div class="hsc-eyebrow">Rotation</div>' +
+            '<div class="hsc-sub-panel-caption">How often the row changes, and in which order.</div>' +
             '<div style="display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:6px;">' +
                 '<div style="flex:0 0 150px;"><input is="emby-input" type="number" class="txtRotEvery" label="Rotate every (days)" min="1" value="' + every + '" /></div>' +
                 '<div style="flex:1 1 180px;"><label class="selectLabel">Start on</label><select is="emby-select" class="selRotStart" style="width:100%;">' +
@@ -3431,7 +3508,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '<div style="flex:1 1 180px;"><label class="selectLabel">Order</label><select is="emby-select" class="selRotOrder" style="width:100%;">' +
                     opt('List', 'In list order', order) + opt('Shuffle', 'Shuffle', order) + '</select></div>' +
             '</div>' +
-            '<div class="fieldDescription" style="margin-bottom:15px;">Set a day to change on the same weekday, e.g. every 7 days from Friday for something new before each weekend. With no set day it counts from the day you save. The row changes at midnight, server time (within 15 minutes).</div>';
+            '<div class="fieldDescription">Set a day to change on the same weekday, e.g. every 7 days from Friday for something new before each weekend. With no set day it counts from the day you save. The row changes at midnight, server time (within 15 minutes).</div>' +
+            '</div>';
     }
 
     function wireRotating(row) {
@@ -3704,35 +3782,35 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         })(sourceType)}</p>
                     </div>
 
-                    <div class="source-external-container" style="display: ${sourceType === 'External' ? 'block' : 'none'};">
-                        <div style="display:flex; align-items:baseline; gap:10px; margin:10px 0 10px 0; flex-wrap:wrap;">
-                            <p style="margin:0; font-size:0.9em; font-weight:bold; opacity:0.7;">Source URLs</p>
+                    <div class="source-external-container hsc-sub-panel" style="display: ${sourceType === 'External' ? 'block' : 'none'};">
+                        <div style="display:flex; align-items:baseline; gap:10px; margin:0 0 10px 0; flex-wrap:wrap;">
+                            <p class="hsc-eyebrow" style="margin:0;">Source URLs</p>
                             <span style="font-size:0.75em; opacity:0.5;">— Find lists: <a href="https://trakt.tv/discover" target="_blank" style="color:inherit; text-decoration:underline;">Trakt</a> &middot; <a href="https://mdblist.com/toplists/" target="_blank" style="color:inherit; text-decoration:underline;">MDBList</a> &middot; <a href="https://www.themoviedb.org/" target="_blank" style="color:inherit; text-decoration:underline;">TMDb</a> &middot; <a href="https://developer.themoviedb.org/reference/getting-started" target="_blank" style="color:inherit; text-decoration:underline;">TMDb API</a></span>
                         </div>
                         <div class="url-list-container">${urls.map(u => getUrlRowHtml(u.url, u.limit)).join('')}</div>
                         <div style="margin-top:10px;"><button is="emby-button" type="button" class="raised btnAddUrl hsc-btn-dashed" style="width:100%;"><i class="md-icon" style="margin-right:5px;">add</i>Add another URL</button></div>
                     </div>
 
-                    <div class="source-local-container" style="display: ${(sourceType === 'LocalCollection' || sourceType === 'LocalPlaylist') ? 'block' : 'none'};">
-                        <div style="display:flex; align-items:center; gap:10px; margin:10px 0 10px 0;">
-                            <p style="margin:0; font-size:0.9em; font-weight:bold; opacity:0.7;" class="local-type-label">${sourceType === 'LocalPlaylist' ? 'Select Playlists' : 'Select Collections'}</p>
+                    <div class="source-local-container hsc-sub-panel" style="display: ${(sourceType === 'LocalCollection' || sourceType === 'LocalPlaylist') ? 'block' : 'none'};">
+                        <div style="display:flex; align-items:center; gap:10px; margin:0 0 10px 0;">
+                            <p style="margin:0;" class="local-type-label hsc-eyebrow">${sourceType === 'LocalPlaylist' ? 'Select Playlists' : 'Select Collections'}</p>
                             <button type="button" is="emby-button" class="raised button-submit btnMiPreview hsc-btn-secondary hsc-btn-sm" style="margin-left:auto;" title="Preview Source"><span>Preview</span></button>
                         </div>
                         <div class="local-list-container">${localSources.map(ls => getLocalRowHtml(sourceType, ls.id, ls.limit)).join('')}</div>
                         <div style="margin-top:10px;"><button is="emby-button" type="button" class="raised btnAddLocal hsc-btn-dashed" style="width:100%;"><i class="md-icon" style="margin-right:5px;">add</i>Add another</button></div>
                     </div>
 
-                    <div class="source-manual-container" data-manual-ids="${encodeURIComponent(JSON.stringify(tagConfig.ManualItemIds || []))}" style="display: ${sourceType === 'Manual' ? 'block' : 'none'};">
-                        <div style="display:flex; align-items:center; gap:10px; margin:10px 0 10px 0;">
-                            <p style="margin:0; font-size:0.9em; font-weight:bold; opacity:0.7;">Movies and Shows</p>
+                    <div class="source-manual-container hsc-sub-panel" data-manual-ids="${encodeURIComponent(JSON.stringify(tagConfig.ManualItemIds || []))}" style="display: ${sourceType === 'Manual' ? 'block' : 'none'};">
+                        <div style="display:flex; align-items:center; gap:10px; margin:0 0 10px 0;">
+                            <p class="hsc-eyebrow" style="margin:0;">Movies and shows</p>
                             <button type="button" is="emby-button" class="raised button-submit btnMiPreview hsc-btn-secondary hsc-btn-sm" style="margin-left:auto;" title="Preview Source"><span>Preview</span></button>
                         </div>
                         <div style="position:relative; margin-bottom:10px;">
                             <input is="emby-input" type="text" class="txtManualSearch" autocomplete="off" label="Add a movie or show" placeholder="Type to search…" />
                             <div class="manualSearchResults" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:200;background:var(--plugin-popup-bg,#2a2a2a);border:1px solid var(--line-color);border-radius:6px;max-height:240px;overflow-y:auto;margin-top:2px;box-shadow:var(--hsc-shadow-float);"></div>
                         </div>
-                        <div class="manualItemList" style="max-height:420px;overflow-y:auto;border:1px solid var(--line-color);border-radius:6px;padding:4px 8px;min-height:44px;"></div>
-                        <div style="display:flex; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap;">
+                        <div class="manualItemList" style="max-height:420px;overflow-y:auto;border:1px solid var(--hsc-hairline);border-radius:6px;padding:4px 8px;min-height:44px;"></div>
+                        <div class="manual-limit-row" style="display:flex; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap;">
                             <label style="font-size:0.9em; white-space:nowrap; margin:0;">Max items</label>
                             <input is="emby-input" class="txtManualLimit" type="number" value="${sourceType === 'Manual' ? (tagConfig.Limit || 0) : 0}" min="0" style="width:90px;" />
                         </div>
@@ -3740,7 +3818,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
                     <div class="source-rotating-container" style="display: ${sourceType === 'RotatingExisting' ? 'block' : 'none'};">${rotatingSettingsHtml(tagConfig)}</div>
 
-                    <div class="source-ai-container" style="display: ${sourceType === 'AI' ? 'block' : 'none'};">
+                    <div class="source-ai-container hsc-sub-panel" style="display: ${sourceType === 'AI' ? 'block' : 'none'};">
+                        <div class="hsc-eyebrow" style="margin-bottom:10px;">AI list</div>
                         <div style="margin-bottom: 15px;">
                             <label class="selectLabel">AI Provider</label>
                             <select is="emby-select" class="selAiProvider" style="width:100%;">
@@ -3805,13 +3884,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     </div>
 
                     <div class="source-mediainfo-container" style="display: ${(sourceType && sourceType !== '') ? 'block' : 'none'};">
+                        <div class="mi-source-panel hsc-sub-panel" style="display:${sourceType === 'MediaInfo' || sourceType === 'NextWatch' ? 'block' : 'none'};">
+                        <div class="hsc-eyebrow mi-source-head" style="margin-bottom:10px;">${sourceType === 'NextWatch' ? 'Your Next Watch' : 'Rules'}</div>
                         <div class="mi-limit-row" style="display:${sourceType === 'MediaInfo' || sourceType === 'NextWatch' ? 'flex' : 'none'}; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap;">
                             <label style="font-size:0.9em; white-space:nowrap; margin:0;">Max items</label>
                             <input is="emby-input" class="txtMediaInfoLimit" type="number" value="${mediaInfoLimit}" min="0" style="width:90px;" />
                             <button type="button" is="emby-button" class="raised button-submit btnMiPreview hsc-btn-secondary hsc-btn-sm" style="margin-left:auto;" title="Preview Source"><span>Preview</span></button>
                             <button type="button" is="emby-button" class="btnMiHelp btnMiLimitHelp raised" style="display:${sourceType === 'MediaInfo' ? '' : 'none'}; background:transparent; border:1px solid rgba(128,128,128,0.35); color:var(--theme-text-secondary); font-size:0.82em; padding:0 10px; min-width:0;"><i class="md-icon" style="font-size:1em; margin-right:4px;">help_outline</i><span>How to (filter guide)</span></button>
                         </div>
-                        <div class="nw-settings" style="display:${sourceType === 'NextWatch' ? 'block' : 'none'}; margin-bottom:14px;">
+                        <div class="nw-settings" style="display:${sourceType === 'NextWatch' ? 'block' : 'none'};">
                             <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
                                 <label style="font-size:0.9em; white-space:nowrap; margin:0;">History window (days)</label>
                                 <input is="emby-input" class="txtNwSeedDays" type="number" value="${nwSeedDays}" min="7" max="730" style="width:90px;" />
@@ -3825,12 +3906,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                                 <div class="fieldDescription">Watched favourites and titles a user rated 7 or higher count as taste, unwatched favourites are suggested, and titles rated low are ignored. Off: only what was watched counts.</div>
                             </div>
                         </div>
-                        ${pinPickHtml(tagConfig, sourceType)}
-                        <div class="mi-toggle-row" style="display:${sourceType === 'MediaInfo' || mediaFilters.length > 0 ? 'none' : 'block'}; padding-top:14px; border-top:1px solid var(--line-color);">
-                            <button type="button" is="emby-button" class="btnToggleAdditionalFilters raised" style="background:transparent; border:1px solid rgba(128,128,128,0.35); color:var(--theme-text-secondary); font-size:0.85em;"><i class="md-icon" style="font-size:1em; margin-right:4px;">filter_list</i><span>Add filters (optional)</span></button>
+                        </div>
+                        <div class="mi-filter-panel${sourceType !== 'MediaInfo' ? ' hsc-sub-panel hsc-collapsible' + (mediaFilters.length > 0 ? ' is-open' : '') : ''}">
+                        ${subPanelHeadHtml('Filters', 'Optional. Only titles that match the filters are used.', mediaFilters.length > 0, 'mi-filter-panel-head').replace('class="hsc-sub-panel-head', (sourceType === 'MediaInfo' ? 'style="display:none;" ' : '') + 'class="hsc-sub-panel-head')}
+                        <div class="hsc-sub-panel-body">
+                        <div class="mi-toggle-row" style="display:${sourceType === 'MediaInfo' || mediaFilters.length > 0 ? 'none' : 'block'};">
+                            <button type="button" is="emby-button" class="btnToggleAdditionalFilters raised" style="background:transparent; border:1px solid rgba(128,128,128,0.35); color:var(--theme-text-secondary); font-size:0.85em;"><i class="md-icon" style="font-size:1em; margin-right:4px;">filter_list</i><span>Add filters</span></button>
                         </div>
                         <div class="mi-filter-body" style="display:${sourceType === 'MediaInfo' || mediaFilters.length > 0 ? 'block' : 'none'};">
-                            <div class="mi-help-btn-row" style="display:${sourceType === 'MediaInfo' ? 'none' : 'flex'}; margin-bottom:14px; padding-top:14px; border-top:1px solid var(--line-color);">
+                            <div class="mi-help-btn-row" style="display:${sourceType === 'MediaInfo' ? 'none' : 'flex'}; margin-bottom:14px;">
                                 <button type="button" is="emby-button" class="btnMiHelp raised" style="margin-left:auto; background:transparent; border:1px solid rgba(128,128,128,0.35); color:var(--theme-text-secondary); font-size:0.82em; padding:0 10px; min-width:0;"><i class="md-icon" style="font-size:1em; margin-right:4px;">help_outline</i><span>How to (filter guide)</span></button>
                             </div>
                             <div class="mediainfo-filter-list">${filterGroupsHtml}</div>
@@ -3867,6 +3951,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             ` : ''}
                             </div>
                         </div>
+                        </div>
+                        </div>
+                        ${pinPickHtml(tagConfig, sourceType)}
                     </div>
 
                 </div>
@@ -4203,6 +4290,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var newRow = afterRef ? afterRef.nextElementSibling : noFolder ? noFolder.nextElementSibling : (prepend ? container.firstElementChild : container.lastElementChild);
         setupRowEvents(newRow);
         initManualEditor(newRow);
+        setFilterPanel(newRow, (newRow.querySelector('.selSourceType') || {}).value || '');
         updateNextWatchWarning(newRow);
         updatePlaylistDescPlaceholder(newRow);
         refreshAdvanced(newRow);
@@ -4807,7 +4895,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 }
 
                 var _rpBox = row.querySelector('.source-pinned-container');
-                if (_rpBox) _rpBox.style.display = randomPickApplies(type) ? 'block' : 'none';
+                if (_rpBox) _rpBox.style.display = pinPickShown(type, pinPickInUse(row)) ? 'block' : 'none';
                 var isMi = type === 'MediaInfo';
                 var miLimitRow      = row.querySelector('.mi-limit-row');
                 var miToggleRow     = row.querySelector('.mi-toggle-row');
@@ -4855,6 +4943,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         miList.insertAdjacentHTML('beforeend', getMediaInfoFilterGroupHtml({ Operator: 'AND', Criteria: [], GroupOperator: 'AND' }, 0, true));
                     }
                 }
+                setFilterPanel(row, type);
 
                 if (type === 'LocalCollection' || type === 'LocalPlaylist') {
                     row.querySelector('.local-list-container').innerHTML = getLocalRowHtml(type, "", 0);
@@ -5067,7 +5156,19 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             (row.closest('#HomeScreenCompanionConfigPage') || activeView()).querySelector('#tagTargetHelpModalOverlay').classList.add('modal-visible');
         });
 
+        // Expandable panels (Filters, Title selection): the heading opens and closes them.
+        row.addEventListener('keydown', e => {
+            if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('hsc-sub-panel-head')) {
+                e.preventDefault(); e.target.click();
+            }
+        });
         row.addEventListener('click', e => {
+            var _subHead = e.target.closest('.hsc-sub-panel-head');
+            if (_subHead && _subHead.parentElement.classList.contains('hsc-collapsible')) {
+                var _sp = _subHead.parentElement;
+                setSubPanelOpen(row, _sp, !_sp.classList.contains('is-open'));
+                return;
+            }
             if (e.target.closest('.btnMiHelp')) {
                 (row.closest('#HomeScreenCompanionConfigPage') || activeView()).querySelector('#miHelpModalOverlay').classList.add('modal-visible');
                 return;
@@ -14691,8 +14792,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
           html: '<p>For an External List, paste the list\'s address here, e.g. a Trakt list or an MDBList top-list. <strong>Add another URL</strong> merges more lists into this source.</p>' +
                 '<p>The number next to a URL caps how many titles are taken from it (0 = all). Only titles that are in your library are used.</p>' +
                 '<p>Trakt, MDBList and TMDb need a free API key, under <strong>Settings</strong>.</p>' },
-        { page: 'TagCollection', demo: 'general', target: tourInDemo('.mi-toggle-row'), icon: 'filter_list', title: 'Source tab: filters (optional)',
-          html: '<p><strong>Add filters</strong> keeps only the titles that also match rules on your own library, e.g. only unwatched, only 4K or only one genre.</p>' },
+        { page: 'TagCollection', demo: 'general', target: tourInDemo('.mi-filter-panel'), icon: 'filter_list', title: 'Source tab: filters (optional)',
+          html: '<p><strong>Filters</strong> keep only the titles that also match rules on your own library, e.g. only unwatched, only 4K or only one genre. Click the heading to open it.</p>' },
         { page: 'TagCollection', demo: 'tag', target: tourWithCardTabs('.tagname-tab .tag-tab-controls'), icon: 'label', title: 'Tag tab',
           html: tourTabNote('Tag') +
                 '<p><strong>Apply Tag</strong> puts a tag on every title found. It is kept up to date on every run: titles that drop off the list lose the tag.</p>' +
