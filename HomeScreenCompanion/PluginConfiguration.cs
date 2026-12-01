@@ -17,6 +17,9 @@ namespace HomeScreenCompanion
         public int TmdbMaxItems { get; set; } = ListFetcher.DefaultTmdbMax;
         public int JsonMaxItems { get; set; } = ListFetcher.DefaultJsonMax;
         public int AiMaxItems { get; set; } = ListFetcher.DefaultAiMax;
+        // The country a TMDb website page is read for (two letters, e.g. "SE"), as a browser there sees it:
+        // cinema releases, and what can be watched there (see TmdbWebLinks). "" = Emby's metadata country.
+        public string TmdbCountry { get; set; } = "";
         public string OpenAiApiKey { get; set; } = "";
         public string OpenAiModel { get; set; } = "gpt-4o-mini";
         public string GeminiApiKey { get; set; } = "";
@@ -46,6 +49,10 @@ namespace HomeScreenCompanion
         // Last Played / Popular rules and the AI's "recently watched": count only titles that were
         // really played (Emby's activity log), not ones only marked as watched. See PlaybackHistory.
         public bool IgnoreMarkedAsWatched { get; set; } = false;
+        // Settings > Tags & Collections: a title Emby adds or updates gets the tags of the External/AI
+        // lists it is on straight away (ServerEntryPoint + TagCacheManager). On by default, as it always
+        // was (owner, 2026-11-30, issue #52). Off: titles get their tags at the next sync.
+        public bool RealTimeTaggingEnabled { get; set; } = true;
         // Settings > Syncs: while someone is watching, runs space out their writes (GentleMode).
         // On by default (owner, 2026-11-10, also for existing installs). Off: every run goes at full
         // speed as if nobody watched.
@@ -62,6 +69,10 @@ namespace HomeScreenCompanion
         // Settings > Features: the Missing tab, with the list titles that are not in the library
         // (MissingTitles). The sync saves the lists only while it is on.
         public bool ShowMissingTitles { get; set; } = false;
+        // Settings > Features: Your Next Watch leaves out everything in Emby's Live TV recording folders
+        // (LiveTvRecordings), neither picked nor counted as taste. Off by default (owner, 2026-11-30,
+        // instead of PR #54): a recording folder can be a whole movie or show library.
+        public bool HideLiveTvRecordings { get; set; } = false;
         // The Missing tab's export: shows in the library that lack episodes go into downloads and the
         // kept file too; "Keep the list in a file" writes it to MissingExportFolder ("" = the plugin's
         // own folder) as JSON and / or CSV (MissingTitlesExport).

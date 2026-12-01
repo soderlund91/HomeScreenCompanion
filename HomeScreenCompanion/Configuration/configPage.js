@@ -809,6 +809,36 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
+    // The country TMDb website pages are read for (TmdbCountry, "" = Emby's metadata country). The saved
+    // value is an option at once, so the page's state is the same before and after Emby's country list
+    // arrives (and a Save in between keeps it).
+    function fillTmdbCountries(view, saved) {
+        var sel = view.querySelector('#selTmdbCountry');
+        if (!sel) return;
+        saved = String(saved || '').toUpperCase();
+        function opt(v, t) { var o = document.createElement('option'); o.value = v; o.textContent = t; return o; }
+        sel.innerHTML = '';
+        sel.appendChild(opt('', "Emby's country"));
+        if (saved) sel.appendChild(opt(saved, saved));
+        sel.value = saved;
+        var countries = ApiClient.getJSON(ApiClient.getUrl('Localization/Countries')).catch(function () { return []; });
+        var server = ApiClient.getServerConfiguration().catch(function () { return {}; });
+        Promise.all([countries, server]).then(function (r) {
+            var list = (r[0] || []).filter(function (c) { return c && c.TwoLetterISORegionName; })
+                .map(function (c) { return { code: String(c.TwoLetterISORegionName).toUpperCase(), name: c.DisplayName || c.Name || c.TwoLetterISORegionName }; })
+                .sort(function (a, b) { return a.name.localeCompare(b.name); });
+            var emby = String((r[1] || {}).MetadataCountryCode || '').toUpperCase();
+            if (emby.length !== 2) emby = 'US';
+            var embyName = (list.filter(function (c) { return c.code === emby; })[0] || {}).name || emby;
+            var current = sel.value;
+            sel.innerHTML = '';
+            sel.appendChild(opt('', "Emby's country (" + embyName + ')'));
+            list.forEach(function (c) { sel.appendChild(opt(c.code, c.name + ' (' + c.code + ')')); });
+            if (current && !list.some(function (c) { return c.code === current; })) sel.appendChild(opt(current, current));
+            sel.value = current;
+        });
+    }
+
     // ---- Settings level (Basic / Advanced) ----
     // A power-user setting is an .hsc-adv element with an "Advanced" badge. Basic hides the ones
     // at their default; one in use stays visible, so nothing that is in force is ever hidden.
@@ -2078,6 +2108,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 tile.innerHTML = '<img alt="" src="' + url + '" style="width:100%;height:100%;border-radius:4px;object-fit:cover;display:block;" />';
             });
         });
+    }
+
+    // Emby's own page spinner, as other plugin pages use it, while the settings load.
+    function showPageLoading(on) {
+        try {
+            require(['loading'], function (loading) {
+                loading = loading && loading.default ? loading.default : loading;
+                if (loading) { if (on) loading.show(); else loading.hide(); }
+            });
+        } catch (e) { }
     }
 
     var _artSamplesPromise = null;
@@ -6066,7 +6106,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             }
 
             _lastStatus = { sync: result, hsc: hscResult, tl: tlResult, op: opResult };
-            if (content) renderLogModal(view);
+            // The log popup is drawn only while it is open (opening it draws it from _lastStatus):
+            // drawn while closed, it held the last run's thousands of lines on every page visit.
+            if (content && view.querySelector('#logModalOverlay.modal-visible')) renderLogModal(view);
         }).catch(function () {
             if (myId !== statusRequestId) return;
         });
@@ -7504,6 +7546,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             TraktMaxItems: listCapField(view, 'Trakt'),
             MdblistMaxItems: listCapField(view, 'Mdblist'),
             TmdbMaxItems: listCapField(view, 'Tmdb'),
+            TmdbCountry: (view.querySelector('#selTmdbCountry') || {}).value || '',
             JsonMaxItems: listCapField(view, 'Json'),
             AiMaxItems: listCapField(view, 'Ai'),
             OpenAiApiKey: (view.querySelector('#txtOpenAiApiKey') || {}).value || '',
@@ -7522,12 +7565,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             PreserveTagsOnEmptyResult: view.querySelector('#chkPreserveTagsOnEmptyResult').checked,
             IgnoreMarkedAsWatched: view.querySelector('#chkIgnoreMarkedAsWatched').checked,
             GentleModeEnabled: view.querySelector('#chkGentleModeEnabled').checked,
+            RealTimeTaggingEnabled: view.querySelector('#chkRealTimeTaggingEnabled').checked,
             PrioritizeHighQuality: view.querySelector('#chkPrioritizeHighQuality').checked,
             TopListMirrorCollections: view.querySelector('#chkTopListMirrorCollections').checked,
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
             ShowMissingTitles: view.querySelector('#chkShowMissingTitles').checked,
+            HideLiveTvRecordings: view.querySelector('#chkHideLiveTvRecordings').checked,
             MissingIncludeGaps: view.querySelector('#chkMissingIncludeGaps').checked,
             MissingExportToFile: view.querySelector('#chkMissingExportToFile').checked,
             MissingExportFolder: view.querySelector('#txtMissingExportFolder').value.trim(),
@@ -7723,15 +7768,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // { settings: [label], sources: [{ name, what }] } for the unsaved-changes popup.
     var _settingLabels = {
         TraktMaxItems: 'Trakt: max entries per list', MdblistMaxItems: 'MDBList: max entries per list',
-        TmdbMaxItems: 'TMDb: max entries per list', JsonMaxItems: 'JSON lists: max entries per list', AiMaxItems: 'Max titles per AI list',
+        TmdbMaxItems: 'TMDb: max entries per list', TmdbCountry: 'TMDb: country for website pages', JsonMaxItems: 'JSON lists: max entries per list', AiMaxItems: 'Max titles per AI list',
         OpenAiModel: 'OpenAI model', GeminiModel: 'Gemini model', ClaudeModel: 'Claude model',
         OllamaBaseUrl: 'Ollama URL', OllamaModel: 'Ollama model', AiConnections: 'OpenAI-compatible connections', AiSystemPrompt: 'AI system prompt',
         ExtendedConsoleOutput: 'Extended log', LogMissingItems: 'Log missing movies and shows',
         DryRunMode: 'Dry Run Mode', PreserveTagsOnEmptyResult: 'Preserve tags and collections on empty result',
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
+        RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
         TopListMirrorCollections: 'Show collections on top-list items', HideTopListLibraries: 'Hide HSC libraries',
-        ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles',
+        ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
         RankedCollectionsEnabled: 'Ranked collections', ShowAdvancedBadges: 'Show Advanced badges', SourceFolders: 'Source folders', SavedFilters: 'Saved filters',
@@ -9687,10 +9733,13 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         return ['movies', 'shows', 'export'].indexOf(k) >= 0 ? k : 'movies';
     }
 
-    // "Prioritize high quality": its known limits show while it is ticked.
-    function updatePrioritizeQualityWarning(view) {
-        var on = view.querySelector('#chkPrioritizeHighQuality').checked;
-        view.querySelector('.prioritize-quality-warning').style.display = on ? '' : 'none';
+    // A setting's warning (data-show-when="<checkbox id>") shows only while that box is ticked:
+    // Prioritize high quality, Show missing titles, Hide Live TV recordings, Ranked collections.
+    function updateCheckedWarnings(view) {
+        Array.prototype.forEach.call(view.querySelectorAll('[data-show-when]'), function (el) {
+            var chk = view.querySelector('#' + el.getAttribute('data-show-when'));
+            el.style.display = chk && chk.checked ? '' : 'none';
+        });
     }
 
     // The file options show only with "Keep the list in a file" on.
@@ -14900,7 +14949,32 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         card.style.top = Math.max(M, cy) + 'px';
     }
 
+    // Emby keeps every page it has destroyed reachable (each view's info points to the one shown
+    // before it, and that link is never cleared), so a left copy of this page stayed in memory with
+    // all its cards, lists and listeners: tens of thousands of nodes per visit on a big setup, until
+    // the browser tab was reloaded. Once Emby destroys a copy, it is emptied, and the popups it moved
+    // to document.body go with it.
+    function releaseView(view) {
+        if (_activeView === view) _activeView = null;
+        var overlays = view._bodyOverlays || {};
+        Object.keys(overlays).forEach(function (id) { if (overlays[id] && !view.contains(overlays[id])) overlays[id].remove(); });
+        // This page's own properties on the element (functions among them hold the cards).
+        Object.keys(view).forEach(function (k) { if (k.charAt(0) === '_') delete view[k]; });
+        // Every element emptied, deepest first: an element something still points at (Emby keeps the
+        // page's scroller, closures keep a card or a list) then holds only itself, not a whole tab.
+        var els = view.getElementsByTagName('*');
+        for (var i = els.length - 1; i >= 0; i--) if (els[i].firstChild) els[i].textContent = '';
+        view.textContent = '';
+    }
+
     return function (view) {
+        // The page's controller (Emby's BaseView) aborts this signal when Emby destroys the view.
+        var lifeSignal = this && this.lifeCycleAbortSignal;
+        if (lifeSignal && typeof lifeSignal.addEventListener === 'function')
+            lifeSignal.addEventListener('abort', function () { releaseView(view); }, { once: true });
+        // Listeners on the page element itself go when Emby destroys it: their closures hold the
+        // page's cards and lists, and Emby keeps the element.
+        var rootOpts = lifeSignal ? { signal: lifeSignal } : false;
         view.addEventListener('viewshow', () => {
             _activeView = view;
             // Emby fires viewhide/viewshow when the app is paused/resumed (browser tab switch, window
@@ -14957,7 +15031,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var settingsTab = view.querySelector('#tabSettings');
             settingsTab.addEventListener('input',  changeHandler, { signal: _signal });
             settingsTab.addEventListener('change', changeHandler, { signal: _signal });
-            view.querySelector('#chkPrioritizeHighQuality').addEventListener('change', function () { updatePrioritizeQualityWarning(view); }, { signal: _signal });
+            settingsTab.addEventListener('change', function () { updateCheckedWarnings(view); }, { signal: _signal });
             // The Missing tab's Export panel is saved with the settings.
             var mtExport = view.querySelector('#mtExportPanel');
             mtExport.addEventListener('input',  changeHandler, { signal: _signal });
@@ -15115,7 +15189,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     e.preventDefault();
                     helpOverlay.classList.remove('modal-visible');
                     quickStartOverlay.classList.add('modal-visible');
-                });
+                }, rootOpts);
                 quickStartOverlay.querySelectorAll('.btnAddStarter').forEach(function (btn) {
                     btn.addEventListener('click', function () {
                         btn.disabled = true;
@@ -15280,12 +15354,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         dropCaret.textContent = open ? 'expand_less' : 'expand_more';
                     });
 
+                    // Removes itself once this copy of the page has left the DOM: a document listener
+                    // that stays would keep the whole old page (every card) alive after each visit.
                     document.addEventListener('click', function closeFilterDrop(e) {
+                        if (!view.isConnected) { document.removeEventListener('click', closeFilterDrop); return; }
                         if (!dropPanel.contains(e.target) && e.target !== dropBtn) {
                             dropPanel.classList.remove('open');
                             dropCaret.textContent = 'expand_more';
                         }
-                    });
+                    }, rootOpts);
                 }
 
                 wireSourceFolders(view);
@@ -15363,7 +15440,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 // Only the copy of the page being shown picks up what was left behind on leaving.
                 loadConfig({ leaveState: readLeaveState() || { ui: null } });
             });
-        });
+        }, rootOpts);
 
         view.addEventListener('viewhide', (e) => {
             stopStatusPolling();
@@ -15373,7 +15450,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             view._hscPaused = !!(e.detail && e.detail.newViewInfo === null);
             // Leaving the page closes the welcome tour (it lives on document.body).
             if (!view._hscPaused && _tour && _tour.view === view) endTour(true);
-        });
+        }, rootOpts);
 
         // ---- Unsaved changes survive leaving the page ----
         // Emby either re-shows this copy (Back) or builds a brand-new copy (sidebar/hash), and
@@ -15542,7 +15619,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 dirty = JSON.stringify(current) !== originalConfigState;
             } catch (e) { }
             writeLeaveState(dirty ? { draft: stripSecrets(current), serverStamp: view._hscServerStamp || '', serverUsers: view._hscLoadedUsers || null } : null);
-        });
+        }, rootOpts);
 
         // Save submits this copy's own form. (A form="…" attribute would submit the first form with
         // that id in the document, which can be an old hidden copy of this page.)
@@ -15961,6 +16038,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             _hseLibraryCachePromise = null; // återställ cache så nya bibliotek (t.ex. ny top-list) hämtas
             preFetchLibraryData();          // starta hämtning direkt vid sidladdning
             view._hscLoading = true;
+            showPageLoading(true);
             return window.ApiClient.getPluginConfiguration(pluginId).then(config => {
                 var fetchedStamp = serverStamp(config);
                 renderConfig(view, config);
@@ -15988,6 +16066,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         if (leave.serverUsers) view._hscLoadedUsers = leave.serverUsers;
                     }
                     view._hscLoading = false;
+                    showPageLoading(false);
                     replayLoadEdits(view);
                     checkFormState();
                     updateDryRunWarning();
@@ -16012,7 +16091,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         }, 600);
                     }
                 });
-            }).catch(function () { view._hscLoading = false; });
+            }).catch(function () { view._hscLoading = false; showPageLoading(false); });
         }
 
         // Clears and rebuilds every settings field and source row from a config object (the
@@ -16061,10 +16140,11 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     var capEl = view.querySelector('#num' + p + 'MaxItems');
                     if (capEl) capEl.value = config[p + 'MaxItems'] >= 0 ? config[p + 'MaxItems'] : LIST_CAP_DEFAULTS[p];
                 });
+                fillTmdbCountries(view, config.TmdbCountry || '');
                 refreshLimitNotes(view);
                 if (!view._hscCapNotes) {
                     view._hscCapNotes = true;
-                    view.addEventListener('input', function (e) { if (/^num\w+MaxItems$/.test(e.target.id || '')) refreshLimitNotes(view); });
+                    view.addEventListener('input', function (e) { if (/^num\w+MaxItems$/.test(e.target.id || '')) refreshLimitNotes(view); }, rootOpts);
                 }
                 renderAiConnections(view, config.AiConnections || []);
                 syncModelFields(view);
@@ -16075,13 +16155,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkPreserveTagsOnEmptyResult').checked = config.PreserveTagsOnEmptyResult || false;
                 view.querySelector('#chkIgnoreMarkedAsWatched').checked = !!config.IgnoreMarkedAsWatched;
                 view.querySelector('#chkGentleModeEnabled').checked = config.GentleModeEnabled !== false;
+                view.querySelector('#chkRealTimeTaggingEnabled').checked = config.RealTimeTaggingEnabled !== false;
                 view.querySelector('#chkPrioritizeHighQuality').checked = !!config.PrioritizeHighQuality;
-                updatePrioritizeQualityWarning(view);
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;
                 view.querySelector('#chkShowMissingTitles').checked = !!config.ShowMissingTitles;
+                view.querySelector('#chkHideLiveTvRecordings').checked = !!config.HideLiveTvRecordings;
                 view.querySelector('#chkMissingIncludeGaps').checked = !!config.MissingIncludeGaps;
                 view.querySelector('#chkMissingExportToFile').checked = !!config.MissingExportToFile;
                 view.querySelector('#txtMissingExportFolder').value = config.MissingExportFolder || '';
@@ -16090,6 +16171,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 updateMissingExportUi(view);
                 view.querySelector('#chkRankedCollectionsEnabled').checked = config.RankedCollectionsEnabled || false;
                 view.querySelector('#chkShowAdvancedBadges').checked = config.ShowAdvancedBadges !== false;
+                updateCheckedWarnings(view); // after every settings checkbox is set
                 if (view.querySelector('#txtSearchTags')) {
                     view.querySelector('#txtSearchTags').value = '';
                     view.querySelector('#btnClearSearch').style.display = 'none';
@@ -16196,7 +16278,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 var panel = hd.closest('.settings-panel');
                 if (panel) panel.querySelectorAll('.hsc-model-field').forEach(function (f) { if (f.offsetParent) loadModelField(f); });
             }, 0);
-        });
+        }, rootOpts);
         view.addEventListener('change', function (e) {
             var sel = e.target.closest('.selAiModel');
             if (sel) {
@@ -16220,17 +16302,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 return;
             }
             if (t.id) view.querySelectorAll('.hsc-model-field[data-key="' + t.id + '"], .hsc-model-field[data-url="' + t.id + '"]').forEach(function (f) { loadModelField(f, true); });
-        });
+        }, rootOpts);
         view.addEventListener('input', function (e) {
             if (e.target.closest && e.target.closest('.txtAiConnName')) refreshAiProviderSelects(view);
-        });
+        }, rootOpts);
 
         view.addEventListener('change', function (e) {
             var cb = e.target.closest('.chkShowApiKey');
             if (!cb) return;
             var input = view.querySelector('#' + cb.dataset.target);
             if (input) input.classList.toggle('api-key-shown', cb.checked);
-        });
+        }, rootOpts);
 
         view.addEventListener('click', function (e) {
             var header = e.target.closest('.settings-panel-toggle');
@@ -16247,12 +16329,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 }
                 return;
             }
-        });
+        }, rootOpts);
 
         view.addEventListener('click', function (e) {
             var btn = e.target.closest('.hsc-sub-tab-btn');
             if (btn) showSubTab(btn.getAttribute('data-hsc-tab'));
-        });
+        }, rootOpts);
 
         // Shows a Home Screen sub-tab (and runs its lazy loader).
         view._hscShowSubTab = function (target) { showSubTab(target); };

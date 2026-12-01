@@ -823,6 +823,8 @@ namespace HomeScreenCompanion
         public bool IgnoreMarkedAsWatched { get; set; }
         // Null in backups made before Gentle mode: the current setting is kept.
         public bool? GentleModeEnabled { get; set; }
+        // Null in backups made before "Real-time tagging" could be switched off: the current setting is kept.
+        public bool? RealTimeTaggingEnabled { get; set; }
         // Null in backups made before "Prioritize high quality": the current setting is kept.
         public bool? PrioritizeHighQuality { get; set; }
         public bool TopListMirrorCollections { get; set; }
@@ -831,6 +833,8 @@ namespace HomeScreenCompanion
         public bool RankedCollectionsEnabled { get; set; }
         // Null in backups made before the Missing tab: the current setting is kept.
         public bool? ShowMissingTitles { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public bool? HideLiveTvRecordings { get; set; }
         public bool? MissingIncludeGaps { get; set; }
         public bool? MissingExportToFile { get; set; }
         public string? MissingExportFolder { get; set; }
@@ -848,6 +852,8 @@ namespace HomeScreenCompanion
         public int? TmdbMaxItems { get; set; }
         public int? JsonMaxItems { get; set; }
         public int? AiMaxItems { get; set; }
+        // Null in backups made before it (2026-11-30): the current country is kept.
+        public string? TmdbCountry { get; set; }
     }
 
     public class BackupApiKeys
@@ -1360,7 +1366,8 @@ public class HomeScreenCompanionService : IService
                     InLibraryCount = inLibrary,
                     Items = results,
                     Message = $"Successfully found {items.Count} items ({inLibrary} in library).",
-                    // A JSON list's left-out entries (ListFetcher.LastNote), shown in the test popup.
+                    // A warning about the list (ListFetcher.LastNote: a JSON list's left-out entries, a TMDb
+                    // list cut at TMDb's page limit), shown in the test popup.
                     Note = fetcher.LastNote ?? ""
                 };
             }
@@ -4197,12 +4204,14 @@ public class HomeScreenCompanionService : IService
                     PreserveTagsOnEmptyResult = config.PreserveTagsOnEmptyResult,
                     IgnoreMarkedAsWatched     = config.IgnoreMarkedAsWatched,
                     GentleModeEnabled         = config.GentleModeEnabled,
+                    RealTimeTaggingEnabled    = config.RealTimeTaggingEnabled,
                     PrioritizeHighQuality     = config.PrioritizeHighQuality,
                     TopListMirrorCollections  = config.TopListMirrorCollections,
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
                     ShowMissingTitles         = config.ShowMissingTitles,
+                    HideLiveTvRecordings      = config.HideLiveTvRecordings,
                     MissingIncludeGaps        = config.MissingIncludeGaps,
                     MissingExportToFile       = config.MissingExportToFile,
                     MissingExportFolder       = config.MissingExportFolder ?? "",
@@ -4216,7 +4225,8 @@ public class HomeScreenCompanionService : IService
                     MdblistMaxItems           = config.MdblistMaxItems,
                     TmdbMaxItems              = config.TmdbMaxItems,
                     JsonMaxItems              = config.JsonMaxItems,
-                    AiMaxItems                = config.AiMaxItems
+                    AiMaxItems                = config.AiMaxItems,
+                    TmdbCountry               = config.TmdbCountry ?? ""
                 };
                 file.Sections.Add("Settings");
             }
@@ -4357,6 +4367,7 @@ public class HomeScreenCompanionService : IService
                     config.PreserveTagsOnEmptyResult = s.PreserveTagsOnEmptyResult;
                     config.IgnoreMarkedAsWatched     = s.IgnoreMarkedAsWatched;
                     if (s.GentleModeEnabled != null) config.GentleModeEnabled = s.GentleModeEnabled.Value;
+                    if (s.RealTimeTaggingEnabled != null) config.RealTimeTaggingEnabled = s.RealTimeTaggingEnabled.Value;
                     if (s.PrioritizeHighQuality != null) config.PrioritizeHighQuality = s.PrioritizeHighQuality.Value;
                     mirrorChanged = config.TopListMirrorCollections != s.TopListMirrorCollections;
                     config.TopListMirrorCollections  = s.TopListMirrorCollections;
@@ -4372,7 +4383,9 @@ public class HomeScreenCompanionService : IService
                     if (s.TmdbMaxItems != null) config.TmdbMaxItems = s.TmdbMaxItems.Value;
                     if (s.JsonMaxItems != null) config.JsonMaxItems = s.JsonMaxItems.Value;
                     if (s.AiMaxItems != null) config.AiMaxItems = s.AiMaxItems.Value;
+                    if (s.TmdbCountry != null) config.TmdbCountry = s.TmdbCountry;
                     if (s.ShowMissingTitles != null) config.ShowMissingTitles = s.ShowMissingTitles.Value;
+                    if (s.HideLiveTvRecordings != null) config.HideLiveTvRecordings = s.HideLiveTvRecordings.Value;
                     if (s.MissingIncludeGaps != null) config.MissingIncludeGaps = s.MissingIncludeGaps.Value;
                     if (s.MissingExportToFile != null) config.MissingExportToFile = s.MissingExportToFile.Value;
                     if (s.MissingExportFolder != null) config.MissingExportFolder = s.MissingExportFolder;
