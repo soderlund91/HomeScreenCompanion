@@ -109,12 +109,15 @@ namespace HomeScreenCompanion
                 if (GentleMode.TimedIfWrote("top-list media streams", () => ShowTopList.CopyMediaStreams(copy, film))) writes++;
             }
             catch (Exception ex) { warn($"Top-list copy '{copy.Name}': media info could not be copied: {ex.Message}"); }
-            try
+            if (!ShowTopList.OmitGenresAndStudios)
             {
-                if (RankedCollections.CopyPeople(copy, film, libraryManager, cancellationToken, "top-list cast", debug)) writes++;
+                try
+                {
+                    if (RankedCollections.CopyPeople(copy, film, libraryManager, cancellationToken, "top-list cast", debug)) writes++;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { debug?.Invoke($"  Top-list copy '{copy.Name}': cast could not be copied: {ex.Message}"); }
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { debug?.Invoke($"  Top-list copy '{copy.Name}': cast could not be copied: {ex.Message}"); }
 
             // Merged once as a version of the film (one entry in search, shared watched state). A copy
             // still merged with another film (the one it was merged with before "Prioritize high

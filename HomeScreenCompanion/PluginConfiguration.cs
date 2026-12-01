@@ -63,6 +63,9 @@ namespace HomeScreenCompanion
         public bool PrioritizeHighQuality { get; set; } = false;
         // Give top-list copies the same collection memberships as their original movie.
         public bool TopListMirrorCollections { get; set; } = false;
+        // Keep top-list copies out of Emby's "More Like This" and studio-based collection plugins
+        // by omitting Genres and Studios from their NFOs and synced metadata. Off by default.
+        public bool TopListOmitGenresAndStudios { get; set; } = false;
         // Settings > Features: show the Copy / Paste buttons and the Import collection button.
         public bool ShowCopyPasteButtons { get; set; } = false;
         public bool ShowImportCollectionButton { get; set; } = false;
