@@ -1929,6 +1929,7 @@ namespace HomeScreenCompanion
                 _log.Info($"  Done in {elapsedStr}  ·  {StatusSymbol(groupsFailed, groupsWarned)} {finalStatus}");
                 _log.Rule();
                 SaveAppliedPicks();
+                TimedRunsDone(config, config.Tags, startTime);   // the sync updated them: no timed run this period
             }
             catch (Exception ex)
             {
@@ -1984,6 +1985,68 @@ namespace HomeScreenCompanion
             }
         }
 
+        // Set while a timed run (TimedRunsEntryPoint) runs a source: a whole Run Group, logged like Random pick.
+        private bool _timedRun;
+
+        /// <summary>
+        /// Timed runs: a whole Run Group for one source (tags, collection, playlists, home rows,
+        /// top-list), with the page's log and last-run status left as they are (one line in the
+        /// plugin's log, written by the caller). Waits for a running sync; Ran is false when that
+        /// sync updated the source in this period already. Marks the period done unless a dry run.
+        /// </summary>
+        internal async Task<(bool Ran, GroupRunStats? Stats, bool DryRun)> RunTimedAsync(string entryName, string groupKey, DateTime periodStart, CancellationToken cancellationToken)
+        {
+            using (await RunGate.EnterAsync($"Timed run '{entryName}'", _logger, cancellationToken).ConfigureAwait(false))
+            {
+                if (TimedRunState.Load().TryGetValue(groupKey, out var last) && last >= periodStart) return (false, null, false);
+                var started = RunGate.ScheduleNow;
+                // Saved while this waited: switched off, out of its schedule, renamed or without timed
+                // runs now. Left alone (a Run Group would take an inactive source's tag and rows away;
+                // that is the syncs' work, not a timed run's).
+                var saved = Plugin.Instance?.Configuration;
+                var current = saved?.Tags?.FirstOrDefault(t => string.Equals(GroupKey(t), groupKey, StringComparison.OrdinalIgnoreCase));
+                if (current == null || !current.Active || !TimedRuns.On(current) || !IsScheduleActive(current.ActiveIntervals, started))
+                    return (false, null, false);
+                bool dry = Plugin.Instance?.Configuration?.DryRunMode ?? true;
+                IsRunning = true;
+                _timedRun = true;
+                var savedLog = _log;
+                var savedStatus = LastRunStatus;
+                LastSingleRun = null;
+                try
+                {
+                    lock (_appliedPicks) _appliedPicks.Clear();
+                    var (ok, _) = await RunSingleEntryInternalAsync(entryName, cancellationToken).ConfigureAwait(false);
+                    if (ok && !dry)
+                    {
+                        SaveAppliedPicks();   // the run made this period's Random pick too
+                        TimedRunState.Save(new[] { groupKey }, started);
+                    }
+                    return (true, LastSingleRun, dry);
+                }
+                finally
+                {
+                    LastSingleRun = null;
+                    _timedRun = false;
+                    ReleaseRunState();
+                    _log = savedLog;
+                    LastRunStatus = savedStatus;
+                    IsRunning = false;
+                    RealPosterBadges.QueueRebuild();   // as after a Run Group
+                }
+            }
+        }
+
+        // A full sync or Run Group that updated these sources: their timed-run period is done (not in a dry run).
+        // Only the ones the run really updated: active, with a tag, in their schedule when it started. A source
+        // switched off (or out of its schedule) is not marked, so switching it on mid-period runs it at the next hour.
+        private static void TimedRunsDone(PluginConfiguration config, IEnumerable<TagConfig> sources, DateTime started)
+        {
+            if (config.DryRunMode) return;
+            TimedRuns.Done(sources.Where(t => t.Active && !string.IsNullOrWhiteSpace(t.Tag)
+                && IsScheduleActive(t.ActiveIntervals, started)), started);
+        }
+
         private async Task<(bool Success, string Message)> RunSingleEntryGatedAsync(string entryName, CancellationToken cancellationToken)
         {
             IsRunning = true;
@@ -1993,8 +2056,18 @@ namespace HomeScreenCompanion
             try
             {
             lock (_appliedPicks) _appliedPicks.Clear();
+            var started = RunGate.ScheduleNow;
             var result = await RunSingleEntryInternalAsync(entryName, cancellationToken);
-            if (result.Success && !(Plugin.Instance?.Configuration?.DryRunMode ?? true)) SaveAppliedPicks();
+            if (result.Success && !(Plugin.Instance?.Configuration?.DryRunMode ?? true))
+            {
+                SaveAppliedPicks();
+                // The source is fresh: its timed run waits for the next period.
+                var runCfg = Plugin.Instance?.Configuration;
+                if (runCfg != null)
+                    TimedRunsDone(runCfg, runCfg.Tags.Where(t =>
+                        string.Equals(t.Name, entryName, StringComparison.OrdinalIgnoreCase) ||
+                        (string.IsNullOrWhiteSpace(t.Name) && string.Equals(t.Tag, entryName, StringComparison.OrdinalIgnoreCase))), started);
+            }
             return result;
             }
             finally
@@ -2205,7 +2278,7 @@ namespace HomeScreenCompanion
             var startTime = DateTime.Now;
             // A preview has no log; the Random pick task keeps the page's log and status as they are
             // (it logs one line per source itself).
-            _log = _preview != null || _pickOnly ? new RunLog(new List<string>(), null, "", false) : new RunLog(ExecutionLog, _logger, "", config.ExtendedConsoleOutput, Progress);
+            _log = _preview != null || _pickOnly || _timedRun ? new RunLog(new List<string>(), null, "", false) : new RunLog(ExecutionLog, _logger, "", config.ExtendedConsoleOutput, Progress);
             if (_preview == null && RotatingRow.Is(tagConfig))
             {
                 _log.Rule();
@@ -6749,7 +6822,7 @@ namespace HomeScreenCompanion
             try
             {
                 // Also to the plugin's log file: a Random pick task run has no page log.
-                if (TitleRefs.Refresh(tags, !dryRun, s => { _log.Info("  " + s); if (_pickOnly) PluginLog.Write("INF", "Pinned titles", s); }) && !dryRun)
+                if (TitleRefs.Refresh(tags, !dryRun, s => { _log.Info("  " + s); if (_pickOnly || _timedRun) PluginLog.Write("INF", "Pinned titles", s); }) && !dryRun)
                     Plugin.Instance?.SaveConfiguration();
             }
             catch (Exception ex) { _log.Warn($"Pinned and hand-picked titles could not be checked: {ex.Message}"); }
@@ -8317,7 +8390,7 @@ namespace HomeScreenCompanion
         /// <summary>Results block + Summary for a single-group run.</summary>
         private void WriteSingleRunFooter(GroupRunStats gs, DateTime startTime, bool dryRun, bool logMissing)
         {
-            if (_pickOnly) LastSingleRun = gs;   // read and let go by RunRandomPickAsync
+            if (_pickOnly || _timedRun) LastSingleRun = gs;   // read and let go by RunRandomPickAsync / RunTimedAsync
             _log.Blank();
             _log.Info("Results");
             WriteGroupBlock(gs, dryRun, logMissing);

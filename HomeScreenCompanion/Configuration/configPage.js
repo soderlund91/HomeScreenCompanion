@@ -926,7 +926,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 || t.MediaInfoTargetSeason || t.MediaInfoTargetEpisode
                 || t.EnableCollectionTag || t.EnablePlaylistTag || t.CollectionKeepOrder || t.CollectionSortName
                 || t.TagPosterStyle || t.TagBackgroundStyle || t.TagBackgroundPath
-                || t.OverrideWhenActive || (t.Blacklist || []).length > 0 || (t.PinnedItemIds || []).length > 0
+                || t.OverrideWhenActive || (t.Blacklist || []).length > 0 || (t.PinnedItemIds || []).length > 0 || timedRunHours(t.TimedRunHours) > 0
                 || hseSettingsUseAdvanced(t.HomeSectionSettings);
         }) || (config.TopLists || []).some(function (tl) { return hseSettingsUseAdvanced(tl.HomeSectionSettings); })
           || (config.HomeSyncProfiles || []).some(function (p) { return p && p.AddToSources; })
@@ -2476,7 +2476,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             NextWatchSeedDays: readNwSeedDays(row), NextWatchUseTaste: readNwUseTaste(row),
             MediaInfoTargetEpisode: false, MediaInfoTargetSeason: false, MediaInfoTargetSeries: false,
             MediaInfoTargetType: '', MediaInfoSeasonMode: false,
-        }, readRandomPick(row), readTopListTab(row), readRotation(row), { ListFolder: folderOfRow(row) });
+        }, readRandomPick(row), readTimedRuns(row), readTopListTab(row), readRotation(row), { ListFolder: folderOfRow(row) });
     }
 
     var _formAc = null;
@@ -3386,7 +3386,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var srcHead = src.querySelector('.mi-source-head');
         if (srcHead) srcHead.textContent = type === 'NextWatch' ? 'Your Next Watch' : 'Rules';
         if (type === 'MediaInfo') { if (panel.parentElement !== src) src.appendChild(panel); }
-        else if (panel.parentElement === src) src.parentElement.insertBefore(panel, src.nextElementSibling);
+        else if (panel.parentElement === src) src.parentElement.insertBefore(panel, row.querySelector('.source-pinned-container'));
         // A Manual List needs neither Max items nor filters (owner 2026-12-01): hidden there, except
         // on a source that already uses them (Max above 0, a filter rule), like Title selection.
         // Hidden values are still saved, so nothing changes after an update.
@@ -3408,6 +3408,75 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
     function readManualLimit(row) {
         return parseInt((row.querySelector('.txtManualLimit') || {}).value, 10) || 0;
+    }
+
+    // Timed runs (TimedRuns.cs, owner 2026-12-12): a source can also be run on its own every
+    // 1, 3, 6, 12 or 24 hours, at whole hours. External, Smart Playlist and Local Collection/Playlist
+    // only (not Manual, Rotating, Your Next Watch or AI). Advanced; an expandable panel above Filters
+    // and Title selection, open while it is on.
+    var TIMED_RUN_HOURS = [1, 3, 6, 12, 24];
+    function timedRunsApplies(type) {
+        return type === 'External' || type === 'MediaInfo' || type === 'LocalCollection' || type === 'LocalPlaylist';
+    }
+    function timedRunHours(v) {
+        var n = parseInt(v, 10);
+        return TIMED_RUN_HOURS.indexOf(n) >= 0 ? n : 0;
+    }
+    function readTimedRuns(row) {
+        var sel = row.querySelector('.selTimedRunHours');
+        return { TimedRunHours: timedRunHours(sel && sel.value) };
+    }
+    function timedRunsHtml(t, type) {
+        var hours = timedRunHours(t.TimedRunHours);
+        // data-adv-def="0": shown in Basic only while it is on (advInUse reads its select).
+        return '<div class="timed-runs-panel hsc-sub-panel hsc-collapsible hsc-adv' + (hours > 0 ? ' is-open' : '') + '" data-adv="timed" data-adv-def="0"' +
+                ' style="display:' + (timedRunsApplies(type) ? 'block' : 'none') + ';">' +
+            subPanelHeadHtml('Timed runs' + ADV_BADGE, 'Optional. Updates this source on its own between full syncs.', hours > 0, '') +
+            '<div class="hsc-sub-panel-body">' +
+            '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; min-height:40px;">' +
+                '<label style="font-size:0.9em; white-space:nowrap; margin:0;">Run every</label>' +
+                '<select is="emby-select" class="selTimedRunHours" style="width:200px;">' +
+                    '<option value="0"' + (hours === 0 ? ' selected' : '') + '>Off (full sync only)</option>' +
+                    TIMED_RUN_HOURS.map(function (h) { return '<option value="' + h + '"' + (hours === h ? ' selected' : '') + '>' + h + (h === 1 ? ' hour' : ' hours') + '</option>'; }).join('') +
+                '</select>' +
+            '</div>' +
+            '<div class="fieldDescription">Runs this source on its own, like <em>Run</em> on the card: the list is fetched again and its tag, collection, playlist, home row and top-list are updated. ' +
+                'Starts at whole hours, server time (every 3 hours: 00:00, 03:00, 06:00 …; every 24 hours: midnight). ' +
+                'The source is still updated by every full sync as well.</div>' +
+            '<div class="timed-runs-shared fieldDescription" style="display:none; color:var(--hsc-warning-text); margin-top:6px;"></div>' +
+            '</div>' +
+        '</div>';
+    }
+    // The tags a card writes on titles (none with Apply Tag off or as Rotating from existing).
+    function writtenTagsOfRow(row) {
+        if ((row.querySelector('.selSourceType') || {}).value === 'RotatingExisting') return [];
+        if (!(row.querySelector('.chkEnableTag') || {}).checked) return [];
+        var main = (((row.querySelector('.txtTagName') || {}).value || (row.querySelector('.txtEntryLabel') || {}).value) || '').trim();
+        return (main ? [main] : []).concat(readExtraTags(row));
+    }
+    // Another active source writes one of this card's tags: a timed run (a Run Group) can then only
+    // add the tag, so titles that leave this list keep it until the next full sync (owner: a warning,
+    // the choice stays). As on the server, other plain Manual lists do not count (their titles are known).
+    function updateTimedRunsWarning(row) {
+        var box = row.querySelector('.timed-runs-shared');
+        if (!box) return;
+        var on = timedRunHours((row.querySelector('.selTimedRunHours') || {}).value) > 0;
+        var mine = on ? writtenTagsOfRow(row) : [];
+        var mineLower = mine.map(function (s) { return s.toLowerCase(); });
+        var shared = null;
+        if (mine.length > 0) {
+            var container = row.closest('#tagListContainer');
+            Array.from(container ? container.querySelectorAll('.tag-row') : []).some(function (other) {
+                if (other === row || !(other.querySelector('.chkTagActive') || {}).checked) return false;
+                if ((other.querySelector('.selSourceType') || {}).value === 'Manual' && !manualFiltersInUse(other)) return false;
+                var otherLower = writtenTagsOfRow(other).map(function (s) { return s.toLowerCase(); });
+                var hit = mine.filter(function (tg, i) { return otherLower.indexOf(mineLower[i]) >= 0; })[0];
+                if (hit) shared = hit;
+                return !!hit;
+            });
+        }
+        box.style.display = shared ? 'block' : 'none';
+        box.textContent = shared ? '⚠ Another source also writes the tag "' + shared + '". A timed run can only add it, so titles that leave this list keep the tag until the next full sync.' : '';
     }
 
     // Must match HomeScreenCompanionTask.DefaultNextWatchDescription (used when the description is empty).
@@ -3907,6 +3976,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             </div>
                         </div>
                         </div>
+                        ${timedRunsHtml(tagConfig, sourceType)}
                         <div class="mi-filter-panel${sourceType !== 'MediaInfo' ? ' hsc-sub-panel hsc-collapsible' + (mediaFilters.length > 0 ? ' is-open' : '') : ''}">
                         ${subPanelHeadHtml('Filters', 'Optional. Only titles that match the filters are used.', mediaFilters.length > 0, 'mi-filter-panel-head').replace('class="hsc-sub-panel-head', (sourceType === 'MediaInfo' ? 'style="display:none;" ' : '') + 'class="hsc-sub-panel-head')}
                         <div class="hsc-sub-panel-body">
@@ -4896,6 +4966,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
                 var _rpBox = row.querySelector('.source-pinned-container');
                 if (_rpBox) _rpBox.style.display = pinPickShown(type, pinPickInUse(row)) ? 'block' : 'none';
+                var _trBox = row.querySelector('.timed-runs-panel');
+                if (_trBox) { _trBox.style.display = timedRunsApplies(type) ? 'block' : 'none'; updateTimedRunsWarning(row); }
                 var isMi = type === 'MediaInfo';
                 var miLimitRow      = row.querySelector('.mi-limit-row');
                 var miToggleRow     = row.querySelector('.mi-toggle-row');
@@ -5156,7 +5228,18 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             (row.closest('#HomeScreenCompanionConfigPage') || activeView()).querySelector('#tagTargetHelpModalOverlay').classList.add('modal-visible');
         });
 
-        // Expandable panels (Filters, Title selection): the heading opens and closes them.
+        // Timed runs: the shared-tag warning follows the interval and this card's tags.
+        row.addEventListener('change', e => {
+            if (e.target.classList && e.target.classList.contains('selTimedRunHours')) updateTimedRunsWarning(row);
+        });
+        row.addEventListener('input', e => {
+            var _c = e.target.classList;
+            if (_c && (_c.contains('txtTagName') || _c.contains('txtExtraTag') || _c.contains('txtEntryLabel'))) updateTimedRunsWarning(row);
+        });
+        // After the other cards are drawn (they are rendered one after the other).
+        if (timedRunHours((row.querySelector('.selTimedRunHours') || {}).value) > 0) setTimeout(function () { updateTimedRunsWarning(row); }, 0);
+
+        // Expandable panels (Filters, Title selection, Timed runs): the heading opens and closes them.
         row.addEventListener('keydown', e => {
             if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('hsc-sub-panel-head')) {
                 e.preventDefault(); e.target.click();
@@ -6210,8 +6293,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             // The log popup is drawn only while it is open (opening it draws it from _lastStatus):
             // drawn while closed, it held the last run's thousands of lines on every page visit.
             if (content && view.querySelector('#logModalOverlay.modal-visible')) renderLogModal(view);
-        }).catch(function () {
+        }).catch(function (err) {
             if (myId !== statusRequestId) return;
+            // Signed out (the session expired, the server was reinstalled): asking again every
+            // 5 s only fills Emby's log with AUTH-ERROR lines. The page starts polling again when
+            // it is shown after signing in.
+            if (err && err.status === 401) stopStatusPolling();
         });
     }
 
@@ -7562,7 +7649,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 NextWatchUsersMigrated: row.dataset.nwMigrated === '1',
                 NextWatchSeedDays: readNwSeedDays(row), NextWatchUseTaste: readNwUseTaste(row)
             };
-            Object.assign(baseTag, readRandomPick(row), readTopListTab(row), readRotation(row), { ListFolder: folderOfRow(row) });
+            Object.assign(baseTag, readRandomPick(row), readTimedRuns(row), readTopListTab(row), readRotation(row), { ListFolder: folderOfRow(row) });
 
             if (st === 'External') {
                 var pushedExternal = false;
@@ -8293,6 +8380,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     TopListBadgeOptions: t.TopListBadgeOptions || '', TopListRealPoster: t.TopListRealPoster || '',
                     TopListLibraryIds: t.TopListLibraryIds || [],
                     RandomPick: !!t.RandomPick, RandomPickEvery: randomPickEvery(t.RandomPickEvery),
+                    TimedRunHours: timedRunHours(t.TimedRunHours),
                     PinnedItemIds: t.PinnedItemIds || [],
                     LastRuns: [],
                 };

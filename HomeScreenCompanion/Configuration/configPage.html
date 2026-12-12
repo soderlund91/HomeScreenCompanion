@@ -2719,6 +2719,18 @@
                             <li><em>Max items</em> caps how many of the titles are used (0 = all of them).</li>
                         </ul></div>
                 </div>
+                <div id="help-more-timedruns" class="help-feature-row">
+                    <i class="md-icon help-feat-icon">update</i>
+                    <div><strong>Timed runs</strong> (Advanced) — in the <em>Timed runs</em> panel on the Source tab of an <em>External List</em>, <em>Smart Playlist</em>, <em>Local Collection</em> or <em>Local Playlist</em>. Useful for a list that changes during the day, such as a trending list.
+                        <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
+                            <li><em>Run every</em> <strong>1, 3, 6, 12 or 24 hours</strong>: the source is run on its own, as with <em>Run</em> on the card. The list is fetched again and its tag, collection, playlist, home row and top-list are updated.</li>
+                            <li>Runs start at whole hours in server time: every 3 hours is 00:00, 03:00, 06:00 and so on, every 24 hours is midnight. A run that was missed while the server was off is made a few minutes after it starts.</li>
+                            <li>The source is still updated by every full sync. If a sync is running at the whole hour, the timed run waits for it, and is left out if that sync (or <em>Run</em> on the card) already updated the source in the same period.</li>
+                            <li>A timed run is not shown in the log window or in <em>Last run</em>: it writes one line to the plugin's log (<em>Download logs</em>), and warnings show on the source card as after <em>Run</em>.</li>
+                            <li>When another source writes the same tag, a timed run can only add the tag: titles that leave the list keep it until the next full sync. The panel shows a warning then.</li>
+                            <li>Not on a source that is off or outside its schedule. Dry Run changes nothing.</li>
+                        </ul></div>
+                </div>
                 <div id="help-more-randompick" class="help-feature-row">
                     <i class="md-icon help-feat-icon">shuffle</i>
                     <div><strong>Pinned titles and Random pick</strong> — in the <em>Title selection</em> panel at the bottom of the Source tab, on every source type that tags titles (not <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em> or <em>Your Next Watch</em>).
@@ -3457,6 +3469,7 @@
                             <li><strong>Continue Watching Bump</strong> — every 6 hours, and when new episodes are added.</li>
                             <li><strong>Random pick</strong> — checks every 15 minutes and makes a new pick for sources with <em>Random pick</em> when their hour, day or week has changed. Also under <strong>Run → Other</strong>.</li>
                             <li><em>Schedule Switch</em> is not listed: every 15 minutes it starts the sync when a source's schedule starts or ends.</li>
+                            <li><em>Timed runs</em> on a source are not listed either: the plugin starts them by itself at whole hours.</li>
                         </ul></div>
                 </div>
                 <div class="help-feature-row">

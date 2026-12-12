@@ -263,6 +263,9 @@ namespace HomeScreenCompanion
         // "Hour", "Day" or "Week"; see RandomPick.Every).
         public bool RandomPick { get; set; } = false;
         public string RandomPickEvery { get; set; } = "Day";
+        // "Timed runs": the source also gets a Run Group of its own every 1, 3, 6, 12 or 24 hours,
+        // at whole hours, between full syncs (TimedRuns). 0 = only with the syncs (the default).
+        public int TimedRunHours { get; set; } = 0;
 
         // AI source settings
         public string AiProvider { get; set; } = "OpenAI";
