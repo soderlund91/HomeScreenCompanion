@@ -2766,7 +2766,7 @@
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li><strong>AI Provider</strong> — <em>Anthropic Claude</em>, <em>Google Gemini</em>, <em>OpenAI (ChatGPT)</em>, <em>Ollama (Local)</em> or one of your <em>OpenAI-compatible</em> connections (listed by name). Each needs its key (or for Ollama its URL) and model under <em>AI Settings</em> in the Settings tab. Ollama is experimental: local models often know less about new titles and give wrong IMDb ids more often.</li>
                             <li><strong>Prompt</strong> — just say what you want, e.g. <em>"Feel-good comedies from the 80s"</em>. You don't need to ask for a format; the plugin's <em>system prompt</em> (Settings) already tells the AI how to answer.</li>
-                            <li><strong>Max items</strong> — how many titles you want. The AI is asked for more (up to twice as many) since some will not be in your library; the first ones found fill the list.</li>
+                            <li><strong>Max items</strong> — how many titles you want. The AI is asked for more (up to twice as many) since some will not be in your library or pass the filters; the first ones found that pass fill the list.</li>
                             <li><strong>Matching</strong> — by the IMDb id in the AI's answer; when that id is missing or not in your library, by exact title and year.</li>
                             <li><strong>Include recently watched for personalization</strong> — sends the chosen user's last watched titles (<em>Recent items to include</em>, default 20) with the prompt, for "recommended for you" lists. With <em>Ignore titles only marked as watched</em> (Settings) only real plays count.</li>
                             <li><strong>Refresh every … days</strong> — 0 asks the AI on every full sync. A higher number keeps the last answer (tags, collection and playlist stay) until that many days have passed; the log says when it is due. This saves paid calls and keeps the list steady.</li>
@@ -2775,7 +2775,7 @@
                 </div>
                 <div id="help-more-filters" class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_list</i>
-                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. On External, Local and Manual sources the filters are applied before <em>Max</em>, so the limit counts only titles that pass; on an AI source they are applied to the titles found, which can leave fewer than <em>Max items</em>.</div>
+                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. The filters are applied before <em>Max</em>, so the limit counts only titles that pass.</div>
                 </div>
                 <!-- 2b. YOUR NEXT WATCH -->
                 <div id="help-sec-2b" class="help-section">
@@ -3153,7 +3153,7 @@
                     </div>
                     <div class="mi-help-col">
                         <div class="mi-help-category">Metrics</div>
-                        Community Rating, Release Year, Runtime (minutes), Date Added (days ago), Date Modified (days ago), File Size (MB) — all support numeric operators
+                        Community Rating, TMDb Rating, TMDb Votes, Release Year, Runtime (minutes), Date Added (days ago), Date Modified (days ago), File Size (MB) — all support numeric operators
                     </div>
                     <div class="mi-help-col">
                         <div class="mi-help-category">Activity</div>
@@ -3768,6 +3768,8 @@
 
                 <div class="help-section"><i class="md-icon help-section-icon">bar_chart</i>Metrics</div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Community Rating</span> — Emby/IMDB score, use numeric operators (=, &gt;, &gt;=, &lt;, &lt;=)</div></div>
+                <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">TMDb Rating</span> — TMDb's own user score (0–10), read from TMDb with the TMDb API key in Settings, whatever your library's metadata settings are. Movies and shows use their TMDb id; seasons and episodes use their show's score. A title with no votes on TMDb, or without a TMDb id, has no score and matches no TMDb Rating rule (a NOT rule neither). Scores are kept for 7 days: the first run with the rule reads them, which can take a few minutes on a large library. If TMDb cannot be read, the source is left as it is until the next run.</div></div>
+                <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">TMDb Votes</span> — how many votes the TMDb score is based on. Use it with TMDb Rating to skip titles with only a few votes, e.g. <i>TMDb Rating &gt;= 7</i> AND <i>TMDb Votes &gt;= 100</i>.</div></div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Year</span> — release year</div></div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Runtime</span> — in minutes</div></div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Date Added</span> / <span class="mi-help-prop">Date Modified</span> — number of days ago (e.g. <i>&lt;= 30</i> = last 30 days)</div></div>
