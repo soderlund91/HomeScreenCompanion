@@ -5482,11 +5482,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 var url = uRow.querySelector('.txtTagUrl').value;
                 if (!url) return;
 
-                var limitVal = parseInt(uRow.querySelector('.txtUrlLimit').value, 10) || 0;
-
+                // The whole list, whatever the URL's Max is (TestUrl ignores Max).
                 btnTest.disabled = true;
                 var urlModal = openSourceTestModal('Source test', url);
-                window.ApiClient.getJSON(window.ApiClient.getUrl("HomeScreenCompanion/TestUrl", { Url: url, Limit: limitVal })).then(result => {
+                window.ApiClient.getJSON(window.ApiClient.getUrl("HomeScreenCompanion/TestUrl", { Url: url })).then(result => {
                     if (result.Success) urlModal.show(result);
                     else urlModal.fail(result.Message);
                 }).catch(() => urlModal.fail('Request failed. Check server logs.'))
