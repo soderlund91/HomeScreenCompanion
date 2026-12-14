@@ -2238,6 +2238,14 @@
                             <div class="fieldDescription">Puts top-list movies in the same collections as the original movie.</div>
                         </div>
 
+                        <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check-on" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkTopListOmitGenresAndStudios" checked />
+                                <span>Keep top-list shows out of More Like This<span class="hsc-adv-badge">Advanced</span></span>
+                            </label>
+                            <div class="fieldDescription">On by default. Leaves genres and studios off the shows in a show top-list, so they don't show up as extra shows with numbered posters under "More Like This" and on genre pages. Their details page then shows no genres or studio. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Features</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -3413,7 +3421,7 @@
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>. Tick one and click <strong>Save Settings</strong>.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em>, which is shown in <em>Advanced</em> (and in <em>Basic</em> while it is off). Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bug_report</i>
                     <div><strong>Extended log</strong> <span style="opacity:0.6;">(Logging &amp; Troubleshooting)</span> — Shows source details, per-item changes, timings and error details in the log window. Turn it on when something isn't working as expected. The plugin's own log file (<em>Download logs</em>) always has these lines, also with it off.</div>
@@ -3433,6 +3441,10 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">collections_bookmark</i>
                     <div><strong>Show collections on top-list items</strong> <span style="opacity:0.6;">(Top-lists)</span> — Adds each top-list movie to the same collections as the original, so "Included in &lt;collection&gt;" also shows when a movie is opened from a top-list. Depending on the collection's sort order, it may then show the top-list version with its rank-badge poster. A ranked collection (<em>Keep the list order</em>) is left out: it keeps its own copies.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">visibility_off</i>
+                    <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">share</i>

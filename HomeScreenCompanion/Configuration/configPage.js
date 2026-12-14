@@ -853,6 +853,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function advInUse(el) {
         var kind = el.getAttribute('data-adv') || '';
         if (kind === 'check') return !!el.querySelector('input[type="checkbox"]:checked');
+        // A checkbox that is on by default: in use when it is switched off.
+        if (kind === 'check-on') return !!el.querySelector('input[type="checkbox"]:not(:checked)');
         if (kind === 'text') return !!((el.querySelector('input[type="text"]') || {}).value || '').trim();
         // The AI system prompt: in use when it is not the default (empty = default).
         if (kind === 'sysprompt') {
@@ -7755,6 +7757,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             RealTimeTaggingEnabled: view.querySelector('#chkRealTimeTaggingEnabled').checked,
             PrioritizeHighQuality: view.querySelector('#chkPrioritizeHighQuality').checked,
             TopListMirrorCollections: view.querySelector('#chkTopListMirrorCollections').checked,
+            TopListOmitGenresAndStudios: view.querySelector('#chkTopListOmitGenresAndStudios').checked,
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
@@ -7963,7 +7966,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
         RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
-        TopListMirrorCollections: 'Show collections on top-list items', HideTopListLibraries: 'Hide HSC libraries',
+        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
@@ -16346,6 +16349,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkRealTimeTaggingEnabled').checked = config.RealTimeTaggingEnabled !== false;
                 view.querySelector('#chkPrioritizeHighQuality').checked = !!config.PrioritizeHighQuality;
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
+                view.querySelector('#chkTopListOmitGenresAndStudios').checked = config.TopListOmitGenresAndStudios !== false;
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;

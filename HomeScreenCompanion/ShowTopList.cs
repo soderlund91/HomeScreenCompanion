@@ -60,6 +60,10 @@ namespace HomeScreenCompanion
         internal static bool IsShows(string? contentType) =>
             string.Equals(contentType, ContentTypeShows, StringComparison.OrdinalIgnoreCase);
 
+        // Keep top-list shows out of More Like This (TopListOmitGenresAndStudios, on by default).
+        internal static bool OmitGenresAndStudios =>
+            Plugin.Instance?.Configuration?.TopListOmitGenresAndStudios != false;
+
         internal static string? TopListsFolder
         {
             get
@@ -301,8 +305,11 @@ namespace HomeScreenCompanion
             Tag(sb, "mpaa", series.OfficialRating);
             if (series.CommunityRating.HasValue)
                 Tag(sb, "rating", series.CommunityRating.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            foreach (var g in series.Genres ?? Array.Empty<string>()) Tag(sb, "genre", g);
-            foreach (var s in series.Studios ?? Array.Empty<string>()) Tag(sb, "studio", s);
+            if (!OmitGenresAndStudios)
+            {
+                foreach (var g in series.Genres ?? Array.Empty<string>()) Tag(sb, "genre", g);
+                foreach (var s in series.Studios ?? Array.Empty<string>()) Tag(sb, "studio", s);
+            }
             Tag(sb, "imdbid", series.GetProviderId("Imdb"));
             Tag(sb, "tvdbid", series.GetProviderId("Tvdb"));
             Tag(sb, "tmdbid", series.GetProviderId("Tmdb"));
@@ -512,8 +519,14 @@ namespace HomeScreenCompanion
             if (isSeries)
             {
                 if (copy.Tagline != original.Tagline) { copy.Tagline = original.Tagline; changed = true; }
-                if (!SameSet(copy.Genres, original.Genres)) { copy.Genres = (original.Genres ?? Array.Empty<string>()).ToArray(); changed = true; }
-                if (!SameSet(copy.Studios, original.Studios)) { copy.Studios = (original.Studios ?? Array.Empty<string>()).ToArray(); changed = true; }
+                // A show copy is its own series in Emby (a movie copy is merged with its film as a
+                // version), so its genres and studios put it in "More Like This" and genre pages.
+                // Movie and ranked copies (isSeries: true as well) keep theirs.
+                var omit = OmitGenresAndStudios && copy is Series;
+                var targetGenres = omit ? Array.Empty<string>() : (original.Genres ?? Array.Empty<string>());
+                var targetStudios = omit ? Array.Empty<string>() : (original.Studios ?? Array.Empty<string>());
+                if (!SameSet(copy.Genres, targetGenres)) { copy.Genres = targetGenres.ToArray(); changed = true; }
+                if (!SameSet(copy.Studios, targetStudios)) { copy.Studios = targetStudios.ToArray(); changed = true; }
             }
             return changed;
         }
