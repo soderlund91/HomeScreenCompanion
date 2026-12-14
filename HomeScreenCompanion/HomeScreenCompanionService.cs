@@ -28,7 +28,9 @@ namespace HomeScreenCompanion
     public class TestUrlRequest : IReturn<TestUrlResponse>
     {
         public string Url { get; set; } = string.Empty;
-        public int Limit { get; set; } = 10;
+        // Not used: the test always reads the whole list (up to the provider's cap), whatever the
+        // URL's Max is (owner 2026-12-14). Kept so a page from an older build still gets an answer.
+        public int Limit { get; set; }
     }
 
     [Route("/HomeScreenCompanion/Status", "GET")]
@@ -828,6 +830,8 @@ namespace HomeScreenCompanion
         // Null in backups made before "Prioritize high quality": the current setting is kept.
         public bool? PrioritizeHighQuality { get; set; }
         public bool TopListMirrorCollections { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public bool? TopListOmitGenresAndStudios { get; set; }
         public bool ShowCopyPasteButtons { get; set; }
         public bool ShowImportCollectionButton { get; set; }
         public bool RankedCollectionsEnabled { get; set; }
@@ -1340,7 +1344,9 @@ public class HomeScreenCompanionService : IService
             var fetcher = new ListFetcher(_httpClient, _jsonSerializer);
             try
             {
-                var items = await fetcher.FetchItems(request.Url, request.Limit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, CancellationToken.None);
+                // The whole list, not the URL's Max: a run reads the list until Max titles are found
+                // in the library, so the first Max entries would show fewer than the run gets.
+                var items = await fetcher.FetchItems(request.Url, 0, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, CancellationToken.None);
 
                 if (items == null || items.Count == 0)
                 {
@@ -4207,6 +4213,7 @@ public class HomeScreenCompanionService : IService
                     RealTimeTaggingEnabled    = config.RealTimeTaggingEnabled,
                     PrioritizeHighQuality     = config.PrioritizeHighQuality,
                     TopListMirrorCollections  = config.TopListMirrorCollections,
+                    TopListOmitGenresAndStudios = config.TopListOmitGenresAndStudios,
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
@@ -4371,6 +4378,7 @@ public class HomeScreenCompanionService : IService
                     if (s.PrioritizeHighQuality != null) config.PrioritizeHighQuality = s.PrioritizeHighQuality.Value;
                     mirrorChanged = config.TopListMirrorCollections != s.TopListMirrorCollections;
                     config.TopListMirrorCollections  = s.TopListMirrorCollections;
+                    if (s.TopListOmitGenresAndStudios != null) config.TopListOmitGenresAndStudios = s.TopListOmitGenresAndStudios.Value;
                     config.ShowCopyPasteButtons      = s.ShowCopyPasteButtons;
                     config.ShowImportCollectionButton = s.ShowImportCollectionButton;
                     config.RankedCollectionsEnabled  = s.RankedCollectionsEnabled;

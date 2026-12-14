@@ -418,6 +418,9 @@ namespace HomeScreenCompanion
                 var mediaInfoCache = new Dictionary<long, CachedMediaInfo>();
                 _otherVersions.Clear();
                 _seriesInfo.Clear();
+                _tmdb = new TmdbRatings(config.TmdbApiKey, _httpClient, _jsonSerializer);
+                // No source has a TMDb Rating / Votes rule any more: the saved ratings go.
+                if (!dryRun && !config.Tags.Any(TmdbRatings.Uses)) TmdbRatings.DeleteFile();
                 if (config.Tags.Any(t => t.Active && NeedsMediaDetails(t)))
                 {
                     foreach (var item in allItems)
@@ -709,6 +712,7 @@ namespace HomeScreenCompanion
                     var groupTimer = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
+                        _tmdb?.BeginSource();
                         int effectiveLimit = FetchLimit(tagConfig);
                         _log.Section($"[{gs.GroupIndex}/{gs.GroupTotal}] {displayName}");
                         _log.Debug("  " + DescribeSourceDetail(tagConfig, effectiveLimit));
@@ -906,27 +910,14 @@ namespace HomeScreenCompanion
                                 _nwAllow = item => ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache,
                                     mediaInfoCache.TryGetValue(item.InternalId, out var _nwCi) ? _nwCi : (CachedMediaInfo?)null,
                                     preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
+                            if (_nwAllow != null) await PrefetchTmdbAsync(tagConfig, matchableItems, _nwAllow, cancellationToken).ConfigureAwait(false);
                             var _nwPerUser = ComputeNextWatch(tagConfig, matchableItems, config, blacklist, _nwAllow, gs, NextWatchUserIds(tagConfig));
+                            _tmdb?.ThrowIfFailed();
                             if (_nwPerUser.Count > 0 && !dryRun)
                                 nextWatchByGroup[GroupKey(tagConfig)] = (tagConfig, _nwPerUser);
                             // The source's shared items (a tag or collection, when enabled): the titles picked
                             // for the most users — the same list the playlist art is drawn from.
                             matchedLocalItems = PlaylistArtItems(_nwPerUser.Values);
-                        }
-                        // MediaInfo post-filter for list sources (External, AI). Local collections /
-                        // playlists and Manual lists were already filtered while they were read.
-                        bool _filteredWhileRead = passesFilters != null
-                            && (tagConfig.SourceType == "LocalCollection" || tagConfig.SourceType == "LocalPlaylist" || tagConfig.SourceType == "Manual");
-                        if (tagConfig.SourceType != "MediaInfo" && !_filteredWhileRead && matchedLocalItems.Count > 0
-                            && (tagConfig.MediaInfoFilters?.Count > 0 || tagConfig.MediaInfoConditions?.Count > 0))
-                        {
-                            var beforeCount = matchedLocalItems.Count;
-                            matchedLocalItems = matchedLocalItems.Where(item =>
-                            {
-                                CachedMediaInfo? ci = mediaInfoCache.TryGetValue(item.InternalId, out var ciVal) ? ciVal : (CachedMediaInfo?)null;
-                                return ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, ci, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
-                            }).ToList();
-                            _log.Debug($"  Filter conditions: {beforeCount} → {matchedLocalItems.Count} items");
                         }
 
                         if (tagConfig.SourceType == "MediaInfo")
@@ -947,6 +938,11 @@ namespace HomeScreenCompanion
                                 itemsToScan = matchableItems;
                             }
 
+                            bool _stopsAtMax = PopularRuleDays(tagConfig) == null && effectiveLimit < NoLimit;
+                            if (!_stopsAtMax)
+                                await PrefetchTmdbAsync(tagConfig, itemsToScan.Where(i => i.LocationType == LocationType.FileSystem && !blacklist.Contains(i.GetProviderId("Imdb") ?? "")),
+                                    i => ItemMatchesMediaInfo(i, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, mediaInfoCache.TryGetValue(i.InternalId, out var pci) ? pci : (CachedMediaInfo?)null,
+                                        preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache), cancellationToken).ConfigureAwait(false);
                             foreach (var item in itemsToScan)
                             {
                                 if (item.LocationType != LocationType.FileSystem) continue;
@@ -958,9 +954,10 @@ namespace HomeScreenCompanion
                                 if (ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, ci, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache))
                                 {
                                     matchedLocalItems.Add(item);
-                                    if (PopularRuleDays(tagConfig) == null && effectiveLimit < NoLimit && matchedLocalItems.Count >= effectiveLimit) break;
+                                    if (_stopsAtMax && matchedLocalItems.Count >= effectiveLimit) break;
                                 }
                             }
+                            _tmdb?.ThrowIfFailed();
                             OrderByPopularity(tagConfig, matchedLocalItems, effectiveLimit);
                             if (RandomPick.Shapes(tagConfig))
                             {
@@ -1043,7 +1040,17 @@ namespace HomeScreenCompanion
 
                             gs.ListCount = aiItems.Count;
                             fetchError = fetcher.LastError;
-                            int _aiTitleMatched = 0, _aiBlacklisted = 0, _aiSeen = 0;
+                            int _aiTitleMatched = 0, _aiBlacklisted = 0, _aiSeen = 0, _aiFiltered = 0;
+                            // The filters are applied while the answer is read, so only titles that pass
+                            // them fill the limit (as External's CountsTowardLimit).
+                            bool _aiPasses(BaseItem item)
+                            {
+                                if (passesFilters == null || passesFilters(item)) return true;
+                                _aiFiltered++;
+                                return false;
+                            }
+                            if (passesFilters != null)
+                                await PrefetchTmdbAsync(tagConfig, AiCandidates(aiItems, imdbLookup, blacklist), passesFilters, cancellationToken).ConfigureAwait(false);
 
                             foreach (var aiItem in aiItems)
                             {
@@ -1070,7 +1077,7 @@ namespace HomeScreenCompanion
                                     {
                                         foreach (var localItem in localItems)
                                         {
-                                            if (!matchedLocalItems.Contains(localItem))
+                                            if (!matchedLocalItems.Contains(localItem) && _aiPasses(localItem))
                                                 matchedLocalItems.Add(localItem);
                                         }
                                     }
@@ -1084,7 +1091,7 @@ namespace HomeScreenCompanion
                                         {
                                             var imdb = localItem.GetProviderId("Imdb");
                                             if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
-                                            if (!matchedLocalItems.Contains(localItem))
+                                            if (!matchedLocalItems.Contains(localItem) && _aiPasses(localItem))
                                                 matchedLocalItems.Add(localItem);
                                         }
                                     }
@@ -1104,7 +1111,7 @@ namespace HomeScreenCompanion
                                             _log.Debug($"    Blacklisted: {localItem.Name} ({imdb})");
                                             continue;
                                         }
-                                        if (!matchedLocalItems.Contains(localItem))
+                                        if (!matchedLocalItems.Contains(localItem) && _aiPasses(localItem))
                                             matchedLocalItems.Add(localItem);
                                     }
                                 }
@@ -1113,13 +1120,32 @@ namespace HomeScreenCompanion
                             // Only the titles the AI's answer was read up to (the limit was filled after them).
                             missingRun?.Record(tagConfig, aiItems.Take(_aiSeen).Select(MissingTitles.FromAi),
                                 i => string.IsNullOrEmpty(i.Imdb) || !blacklist.Contains(i.Imdb));
-                            _log.Debug($"  AI ({AiConnection.Label(tagConfig.AiProvider)}) returned {gs.ListCount} items in {fetchTimer.ElapsedMilliseconds} ms  ·  {matchedLocalItems.Count} matched ({_aiTitleMatched} by title only)  ·  {gs.MissingItems.Count} not in library  ·  {_aiBlacklisted} blacklisted");
+                            _log.Debug($"  AI ({AiConnection.Label(tagConfig.AiProvider)}) returned {gs.ListCount} items in {fetchTimer.ElapsedMilliseconds} ms  ·  {matchedLocalItems.Count} matched ({_aiTitleMatched} by title only)  ·  {gs.MissingItems.Count} not in library  ·  {_aiBlacklisted} blacklisted"
+                                + (passesFilters != null ? $"  ·  {_aiFiltered} left out by the filters" : ""));
                             if (tagConfig.AiRefreshIntervalDays > 0 && aiItems.Count > 0)
                             {
                                 tagConfig.AiLastRunDate = DateTime.UtcNow;
                                 aiConfigChanged = true;
                             }
                         }
+                        // MediaInfo post-filter for External lists. Local collections / playlists, Manual
+                        // lists and AI answers were already filtered while they were read (passesFilters).
+                        bool _filteredWhileRead = passesFilters != null
+                            && (tagConfig.SourceType == "LocalCollection" || tagConfig.SourceType == "LocalPlaylist" || tagConfig.SourceType == "Manual" || tagConfig.SourceType == "AI");
+                        if (tagConfig.SourceType != "MediaInfo" && !_filteredWhileRead && matchedLocalItems.Count > 0
+                            && (tagConfig.MediaInfoFilters?.Count > 0 || tagConfig.MediaInfoConditions?.Count > 0))
+                        {
+                            var beforeCount = matchedLocalItems.Count;
+                            bool _postFilter(BaseItem item)
+                            {
+                                CachedMediaInfo? ci = mediaInfoCache.TryGetValue(item.InternalId, out var ciVal) ? ciVal : (CachedMediaInfo?)null;
+                                return ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, ci, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
+                            }
+                            await PrefetchTmdbAsync(tagConfig, matchedLocalItems, _postFilter, cancellationToken).ConfigureAwait(false);
+                            matchedLocalItems = matchedLocalItems.Where(_postFilter).ToList();
+                            _log.Debug($"  Filter conditions: {beforeCount} → {matchedLocalItems.Count} items");
+                        }
+                        _tmdb?.ThrowIfFailed();
                         // Pinned titles and Max (MediaInfo above): after the blacklist and filters, so
                         // pinned titles are never dropped by them.
                         if (tagConfig.SourceType != "MediaInfo" && RandomPick.Shapes(tagConfig))
@@ -1186,6 +1212,10 @@ namespace HomeScreenCompanion
                             if (!overrideOwnerByTag.ContainsKey(tagName)) overrideOwnerByTag[tagName] = GroupKey(tagConfig);
                             if (tagConfig.EnableCollection && !overrideOwnerByCollection.ContainsKey(cName)) overrideOwnerByCollection[cName] = GroupKey(tagConfig);
                         }
+
+                        // A TMDb Rating / Votes rule that could not be answered: the source failed (caught
+                        // below, its tags, collection and playlist are kept).
+                        _tmdb?.ThrowIfFailed();
 
                         // For External and AI sources: if the remote returned zero items and the user has
                         // opted to preserve tags on empty results, treat it as a failed fetch.
@@ -1929,6 +1959,7 @@ namespace HomeScreenCompanion
                 _log.Info($"  Done in {elapsedStr}  ·  {StatusSymbol(groupsFailed, groupsWarned)} {finalStatus}");
                 _log.Rule();
                 SaveAppliedPicks();
+                TimedRunsDone(config, config.Tags, startTime);   // the sync updated them: no timed run this period
             }
             catch (Exception ex)
             {
@@ -1984,6 +2015,68 @@ namespace HomeScreenCompanion
             }
         }
 
+        // Set while a timed run (TimedRunsEntryPoint) runs a source: a whole Run Group, logged like Random pick.
+        private bool _timedRun;
+
+        /// <summary>
+        /// Timed runs: a whole Run Group for one source (tags, collection, playlists, home rows,
+        /// top-list), with the page's log and last-run status left as they are (one line in the
+        /// plugin's log, written by the caller). Waits for a running sync; Ran is false when that
+        /// sync updated the source in this period already. Marks the period done unless a dry run.
+        /// </summary>
+        internal async Task<(bool Ran, GroupRunStats? Stats, bool DryRun)> RunTimedAsync(string entryName, string groupKey, DateTime periodStart, CancellationToken cancellationToken)
+        {
+            using (await RunGate.EnterAsync($"Timed run '{entryName}'", _logger, cancellationToken).ConfigureAwait(false))
+            {
+                if (TimedRunState.Load().TryGetValue(groupKey, out var last) && last >= periodStart) return (false, null, false);
+                var started = RunGate.ScheduleNow;
+                // Saved while this waited: switched off, out of its schedule, renamed or without timed
+                // runs now. Left alone (a Run Group would take an inactive source's tag and rows away;
+                // that is the syncs' work, not a timed run's).
+                var saved = Plugin.Instance?.Configuration;
+                var current = saved?.Tags?.FirstOrDefault(t => string.Equals(GroupKey(t), groupKey, StringComparison.OrdinalIgnoreCase));
+                if (current == null || !current.Active || !TimedRuns.On(current) || !IsScheduleActive(current.ActiveIntervals, started))
+                    return (false, null, false);
+                bool dry = Plugin.Instance?.Configuration?.DryRunMode ?? true;
+                IsRunning = true;
+                _timedRun = true;
+                var savedLog = _log;
+                var savedStatus = LastRunStatus;
+                LastSingleRun = null;
+                try
+                {
+                    lock (_appliedPicks) _appliedPicks.Clear();
+                    var (ok, _) = await RunSingleEntryInternalAsync(entryName, cancellationToken).ConfigureAwait(false);
+                    if (ok && !dry)
+                    {
+                        SaveAppliedPicks();   // the run made this period's Random pick too
+                        TimedRunState.Save(new[] { groupKey }, started);
+                    }
+                    return (true, LastSingleRun, dry);
+                }
+                finally
+                {
+                    LastSingleRun = null;
+                    _timedRun = false;
+                    ReleaseRunState();
+                    _log = savedLog;
+                    LastRunStatus = savedStatus;
+                    IsRunning = false;
+                    RealPosterBadges.QueueRebuild();   // as after a Run Group
+                }
+            }
+        }
+
+        // A full sync or Run Group that updated these sources: their timed-run period is done (not in a dry run).
+        // Only the ones the run really updated: active, with a tag, in their schedule when it started. A source
+        // switched off (or out of its schedule) is not marked, so switching it on mid-period runs it at the next hour.
+        private static void TimedRunsDone(PluginConfiguration config, IEnumerable<TagConfig> sources, DateTime started)
+        {
+            if (config.DryRunMode) return;
+            TimedRuns.Done(sources.Where(t => t.Active && !string.IsNullOrWhiteSpace(t.Tag)
+                && IsScheduleActive(t.ActiveIntervals, started)), started);
+        }
+
         private async Task<(bool Success, string Message)> RunSingleEntryGatedAsync(string entryName, CancellationToken cancellationToken)
         {
             IsRunning = true;
@@ -1993,8 +2086,18 @@ namespace HomeScreenCompanion
             try
             {
             lock (_appliedPicks) _appliedPicks.Clear();
+            var started = RunGate.ScheduleNow;
             var result = await RunSingleEntryInternalAsync(entryName, cancellationToken);
-            if (result.Success && !(Plugin.Instance?.Configuration?.DryRunMode ?? true)) SaveAppliedPicks();
+            if (result.Success && !(Plugin.Instance?.Configuration?.DryRunMode ?? true))
+            {
+                SaveAppliedPicks();
+                // The source is fresh: its timed run waits for the next period.
+                var runCfg = Plugin.Instance?.Configuration;
+                if (runCfg != null)
+                    TimedRunsDone(runCfg, runCfg.Tags.Where(t =>
+                        string.Equals(t.Name, entryName, StringComparison.OrdinalIgnoreCase) ||
+                        (string.IsNullOrWhiteSpace(t.Name) && string.Equals(t.Tag, entryName, StringComparison.OrdinalIgnoreCase))), started);
+            }
             return result;
             }
             finally
@@ -2205,7 +2308,7 @@ namespace HomeScreenCompanion
             var startTime = DateTime.Now;
             // A preview has no log; the Random pick task keeps the page's log and status as they are
             // (it logs one line per source itself).
-            _log = _preview != null || _pickOnly ? new RunLog(new List<string>(), null, "", false) : new RunLog(ExecutionLog, _logger, "", config.ExtendedConsoleOutput, Progress);
+            _log = _preview != null || _pickOnly || _timedRun ? new RunLog(new List<string>(), null, "", false) : new RunLog(ExecutionLog, _logger, "", config.ExtendedConsoleOutput, Progress);
             if (_preview == null && RotatingRow.Is(tagConfig))
             {
                 _log.Rule();
@@ -2299,6 +2402,7 @@ namespace HomeScreenCompanion
             var mediaInfoCache = new Dictionary<long, CachedMediaInfo>();
             _otherVersions.Clear();
             _seriesInfo.Clear();
+            _tmdb = new TmdbRatings(config.TmdbApiKey, _httpClient, _jsonSerializer);
             var userDataCache = new Dictionary<(Guid, long), (bool Played, DateTimeOffset? LastPlayedDate, int PlayCount)>();
             var seriesLastPlayedCache = new Dictionary<(Guid, long), DateTimeOffset?>();
             var preloadedUsers = _userManager.GetUserList(new UserQuery { IsDisabled = false });
@@ -2572,6 +2676,7 @@ namespace HomeScreenCompanion
             var missingRun = config.ShowMissingTitles && _preview == null ? new MissingTitles.Run() : null;
             try
             {
+                _tmdb?.BeginSource();
                 var fetcher = new ListFetcher(_httpClient, _jsonSerializer);
 
                 if (string.IsNullOrEmpty(tagConfig.SourceType) || tagConfig.SourceType == "External")
@@ -2708,17 +2813,20 @@ namespace HomeScreenCompanion
                         _nwAllow = item => ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache,
                             mediaInfoCache.TryGetValue(item.InternalId, out var _nwCi) ? _nwCi : (CachedMediaInfo?)null,
                             preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
+                    if (_nwAllow != null) await PrefetchTmdbAsync(tagConfig, matchableItems, _nwAllow, cancellationToken).ConfigureAwait(false);
                     if (_preview != null)
                     {
                         // Preview: one user (picked in the dialog; else the first selected user).
                         var _pvUser = !string.IsNullOrEmpty(_preview.UserId) ? _preview.UserId : NextWatchUserIds(tagConfig).FirstOrDefault() ?? "";
                         if (string.IsNullOrEmpty(_pvUser)) return (false, "Pick a user to preview.");
                         var _pv = ComputeNextWatch(tagConfig, matchableItems, config, blacklist, _nwAllow, gs, new[] { _pvUser });
+                        _tmdb?.ThrowIfFailed();
                         _pv.TryGetValue(_pvUser, out var _pvItems);
                         _preview.Complete(_pvItems ?? new List<BaseItem>(), gs.ListCount, null, gs.Warnings);
                         return (true, "");
                     }
                     _nextWatchPerUser = ComputeNextWatch(tagConfig, matchableItems, config, blacklist, _nwAllow, gs, NextWatchUserIds(tagConfig));
+                    _tmdb?.ThrowIfFailed();
                     // The source's shared items (a tag or collection, when enabled): the titles picked
                     // for the most users — the same list the playlist art is drawn from.
                     matchedLocalItems = PlaylistArtItems(_nextWatchPerUser.Values);
@@ -2736,6 +2844,11 @@ namespace HomeScreenCompanion
                         _itemsToScan = matchableItems;
                     }
                     _listCount = _itemsToScan.Count;
+                    bool _stopsAtMax = PopularRuleDays(tagConfig) == null && effectiveLimit < NoLimit;
+                    if (!_stopsAtMax)
+                        await PrefetchTmdbAsync(tagConfig, _itemsToScan.Where(i => i.LocationType == LocationType.FileSystem && !blacklist.Contains(i.GetProviderId("Imdb") ?? "")),
+                            i => ItemMatchesMediaInfo(i, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, mediaInfoCache.TryGetValue(i.InternalId, out var pci) ? pci : (CachedMediaInfo?)null,
+                                preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache), cancellationToken).ConfigureAwait(false);
                     foreach (var item in _itemsToScan)
                     {
                         if (item.LocationType != LocationType.FileSystem) continue;
@@ -2745,9 +2858,10 @@ namespace HomeScreenCompanion
                         if (ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, ci, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache))
                         {
                             matchedLocalItems.Add(item);
-                            if (PopularRuleDays(tagConfig) == null && effectiveLimit < NoLimit && matchedLocalItems.Count >= effectiveLimit) break;
+                            if (_stopsAtMax && matchedLocalItems.Count >= effectiveLimit) break;
                         }
                     }
+                    _tmdb?.ThrowIfFailed();
                     OrderByPopularity(tagConfig, matchedLocalItems, effectiveLimit);
                     if (RandomPick.Shapes(tagConfig))
                     {
@@ -2830,7 +2944,17 @@ namespace HomeScreenCompanion
                     _listCount = aiItems.Count;
                     if (aiItems.Count == 0) _emptySources.Add((string.IsNullOrWhiteSpace(tagConfig.AiProvider) ? "the AI" : AiConnection.Label(tagConfig.AiProvider)) + (fetcher.LastError != null ? $" ({fetcher.LastError})" : ""));
                     if (aiItems.Count == 0 && ListFetcher.IsFailure(fetcher.LastError)) _failedSources.Add(_emptySources[_emptySources.Count - 1]);
-                    int _aiTitleMatched = 0, _aiBlacklisted = 0, _aiSeen = 0;
+                    int _aiTitleMatched = 0, _aiBlacklisted = 0, _aiSeen = 0, _aiFiltered = 0;
+                    // The filters are applied while the answer is read, so only titles that pass them
+                    // fill the limit (as External's CountsTowardLimit; the same in the full sync).
+                    bool _aiPasses(BaseItem item)
+                    {
+                        if (passesFilters == null || passesFilters(item)) return true;
+                        _aiFiltered++;
+                        return false;
+                    }
+                    if (passesFilters != null)
+                        await PrefetchTmdbAsync(tagConfig, AiCandidates(aiItems, imdbLookup, blacklist), passesFilters, cancellationToken).ConfigureAwait(false);
 
                     foreach (var aiItem in aiItems)
                     {
@@ -2849,7 +2973,7 @@ namespace HomeScreenCompanion
                             if (imdbLookup.TryGetValue(imdbId, out var localItems))
                             {
                                 foreach (var localItem in localItems)
-                                    if (!matchedLocalItems.Contains(localItem)) matchedLocalItems.Add(localItem);
+                                    if (!matchedLocalItems.Contains(localItem) && _aiPasses(localItem)) matchedLocalItems.Add(localItem);
                             }
                             else
                             {
@@ -2861,7 +2985,7 @@ namespace HomeScreenCompanion
                                 {
                                     var imdb = localItem.GetProviderId("Imdb");
                                     if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
-                                    if (!matchedLocalItems.Contains(localItem)) matchedLocalItems.Add(localItem);
+                                    if (!matchedLocalItems.Contains(localItem) && _aiPasses(localItem)) matchedLocalItems.Add(localItem);
                                 }
                             }
                         }
@@ -2874,13 +2998,14 @@ namespace HomeScreenCompanion
                             {
                                 var imdb = localItem.GetProviderId("Imdb");
                                 if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) { _aiBlacklisted++; continue; }
-                                if (!matchedLocalItems.Contains(localItem)) matchedLocalItems.Add(localItem);
+                                if (!matchedLocalItems.Contains(localItem) && _aiPasses(localItem)) matchedLocalItems.Add(localItem);
                             }
                         }
                     }
                     missingRun?.Record(tagConfig, aiItems.Take(_aiSeen).Select(MissingTitles.FromAi),
                         i => string.IsNullOrEmpty(i.Imdb) || !blacklist.Contains(i.Imdb));
-                    _log.Debug($"  AI ({AiConnection.Label(tagConfig.AiProvider)}) returned {_listCount} items in {fetchTimer.ElapsedMilliseconds} ms  ·  {matchedLocalItems.Count} matched ({_aiTitleMatched} by title only)  ·  {gs.MissingItems.Count} not in library  ·  {_aiBlacklisted} blacklisted");
+                    _log.Debug($"  AI ({AiConnection.Label(tagConfig.AiProvider)}) returned {_listCount} items in {fetchTimer.ElapsedMilliseconds} ms  ·  {matchedLocalItems.Count} matched ({_aiTitleMatched} by title only)  ·  {gs.MissingItems.Count} not in library  ·  {_aiBlacklisted} blacklisted"
+                        + (passesFilters != null ? $"  ·  {_aiFiltered} left out by the filters" : ""));
 
                     if (_preview != null)
                         _preview.Note = $"Asked {(string.IsNullOrWhiteSpace(tagConfig.AiProvider) ? "the AI" : AiConnection.Label(tagConfig.AiProvider))} once; the result may differ next time.";
@@ -2890,6 +3015,9 @@ namespace HomeScreenCompanion
                         Plugin.Instance!.SaveConfiguration();
                     }
                 }
+                // A TMDb Rating / Votes rule that could not be answered while the source was read
+                // (filters on a list's or a local source's titles): the source is left as it is.
+                _tmdb?.ThrowIfFailed();
             }
             catch (Exception ex)
             {
@@ -2935,20 +3063,33 @@ namespace HomeScreenCompanion
                 return (true, "The source returned 0 items — nothing was changed");
             }
 
-            // MediaInfo post-filter for list sources (External, AI). Local collections / playlists and
-            // Manual lists were already filtered while they were read (passesFilters).
+            // MediaInfo post-filter for External lists. Local collections / playlists, Manual lists and
+            // AI answers were already filtered while they were read (passesFilters).
             bool _filteredWhileRead = passesFilters != null
-                && (tagConfig.SourceType == "LocalCollection" || tagConfig.SourceType == "LocalPlaylist" || tagConfig.SourceType == "Manual");
+                && (tagConfig.SourceType == "LocalCollection" || tagConfig.SourceType == "LocalPlaylist" || tagConfig.SourceType == "Manual" || tagConfig.SourceType == "AI");
             if (tagConfig.SourceType != "MediaInfo" && !_filteredWhileRead && matchedLocalItems.Count > 0
                 && (tagConfig.MediaInfoFilters?.Count > 0 || tagConfig.MediaInfoConditions?.Count > 0))
             {
                 var beforeCount = matchedLocalItems.Count;
-                matchedLocalItems = matchedLocalItems.Where(item =>
+                bool _postFilter(BaseItem item)
                 {
                     CachedMediaInfo? ci = mediaInfoCache.TryGetValue(item.InternalId, out var ciVal) ? ciVal : (CachedMediaInfo?)null;
                     return ItemMatchesMediaInfo(item, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, ci, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
-                }).ToList();
+                }
+                await PrefetchTmdbAsync(tagConfig, matchedLocalItems, _postFilter, cancellationToken).ConfigureAwait(false);
+                matchedLocalItems = matchedLocalItems.Where(_postFilter).ToList();
                 _log.Debug($"  Filter conditions: {beforeCount} → {matchedLocalItems.Count} items");
+            }
+            // A TMDb Rating / Votes rule that could not be answered: the source is left as it is (as above).
+            if (_tmdb?.Failure != null)
+            {
+                var _tmdbFail = new TmdbRatings.UnavailableException(_tmdb.Failure);
+                gs.ErrorMessage = _tmdbFail.Message;
+                gs.ElapsedMs = groupTimer.ElapsedMilliseconds;
+                WriteFetchLine(gs);
+                WriteSingleRunFooter(gs, startTime, dryRun, logMissing);
+                if (_preview == null) LastRunStatus = $"Failed: {_tmdbFail.Message}";
+                return (false, $"Error: {_tmdbFail.Message}");
             }
 
             // Pinned titles and Max (MediaInfo above): each URL / local source fills its own Max from
@@ -4106,7 +4247,12 @@ namespace HomeScreenCompanion
             _nextWatch = null;
             _nextWatchPerUser = null;
             _playHistory = null;
+            _tmdb?.Save();
+            _tmdb = null;
         }
+
+        // TMDb Rating / TMDb Votes filter rules (TmdbRatings): made when a run starts, saved and dropped above.
+        private TmdbRatings? _tmdb;
 
         // ── "Your Next Watch" (source type NextWatch) ─────────────────────────────────────────
         // Per-user picks from NextWatchRecommender, written to each Playlist-tab user's own playlist
@@ -6749,7 +6895,7 @@ namespace HomeScreenCompanion
             try
             {
                 // Also to the plugin's log file: a Random pick task run has no page log.
-                if (TitleRefs.Refresh(tags, !dryRun, s => { _log.Info("  " + s); if (_pickOnly) PluginLog.Write("INF", "Pinned titles", s); }) && !dryRun)
+                if (TitleRefs.Refresh(tags, !dryRun, s => { _log.Info("  " + s); if (_pickOnly || _timedRun) PluginLog.Write("INF", "Pinned titles", s); }) && !dryRun)
                     Plugin.Instance?.SaveConfiguration();
             }
             catch (Exception ex) { _log.Warn($"Pinned and hand-picked titles could not be checked: {ex.Message}"); }
@@ -6925,6 +7071,13 @@ namespace HomeScreenCompanion
             HashSet<string> blacklist, Func<BaseItem, bool>? passesFilters)
             => e => !string.IsNullOrEmpty(e.Imdb) && !blacklist.Contains(e.Imdb)
                     && imdbLookup.TryGetValue(e.Imdb, out var local) && (passesFilters == null || local.Any(passesFilters));
+
+        // The library titles an AI answer points at by IMDb id (not blacklisted): what its filters are
+        // tried on first, so the TMDb Rating / Votes rules can be read for them in one go.
+        private static IEnumerable<BaseItem> AiCandidates(IEnumerable<AiListItem> aiItems, Dictionary<string, List<BaseItem>> imdbLookup,
+            HashSet<string> blacklist)
+            => aiItems.Select(a => a.imdb_id?.Trim()).Where(id => !string.IsNullOrEmpty(id) && !blacklist.Contains(id!))
+                .SelectMany(id => imdbLookup.TryGetValue(id!, out var local) ? local : Enumerable.Empty<BaseItem>()).Distinct();
 
         // How many titles an AI source is asked for: more than its Limit, since some are not in the
         // library; the first hits fill the Limit. Never more than the AI cap in Settings (AiMaxItems),
@@ -7254,9 +7407,16 @@ namespace HomeScreenCompanion
         private CachedMediaInfo MediaInfoOf(BaseItem item) => IsSeries(item) ? SeriesMediaInfo(item) : ExtractMediaInfo(item);
 
         // Rules that do not read files first: they are cheap, and "MediaType:Movie" then spares a show's
-        // episodes. The order never changes the result (AND/OR of side-effect-free checks).
+        // episodes. TMDb Rating / Votes last: they may ask TMDb, so only the titles the other rules leave
+        // are read. The order never changes the result (AND/OR of side-effect-free checks).
         private static IEnumerable<string> CheapFirst(IEnumerable<string> criteria) =>
-            criteria.OrderBy(c => IsFileCriterion(c) ? 1 : 0);
+            criteria.OrderBy(c => TmdbRatings.IsRule(c) ? 2 : IsFileCriterion(c) ? 1 : 0);
+
+        // TMDb Rating / Votes rules: the ratings a filter will ask for are read several at a time before
+        // it runs item by item (see TmdbRatings.PrefetchAsync). A filter that stops at Max is not read
+        // ahead: it asks for the few titles it needs as it goes.
+        private Task PrefetchTmdbAsync(TagConfig tagConfig, IEnumerable<BaseItem> items, Func<BaseItem, bool> matches, CancellationToken cancellationToken) =>
+            _tmdb != null && TmdbRatings.Uses(tagConfig) ? _tmdb.PrefetchAsync(items, matches, cancellationToken) : Task.CompletedTask;
 
         private CachedMediaInfo SeriesMediaInfo(BaseItem series)
         {
@@ -7399,6 +7559,10 @@ namespace HomeScreenCompanion
             // versions decide, and with none known it does not match.
             bool EvalCrit(string c)
             {
+                // TMDb Rating / Votes: a title without a known value (no TMDb id, no votes for the rating,
+                // not read) matches no such rule, a "not" one neither (owner 2026-12-14).
+                if (TmdbRatings.IsRule(c) && (_tmdb == null || !_tmdb.Value(item, c.TrimStart('!').StartsWith(TmdbRatings.VotesProp, StringComparison.Ordinal)).HasValue))
+                    return false;
                 bool negated = c.Length > 0 && c[0] == '!';
                 bool resolutionRule = ResolutionCriteria.Contains(negated ? c.Substring(1) : c);
                 bool fileRule = IsFileCriterion(c);
@@ -7686,6 +7850,8 @@ namespace HomeScreenCompanion
                     // float → double without rounding turns 7.2 into 7.1999998…, so ">= 7.2" would skip
                     // exact 7.2s (and 6.9 into 6.9000001…). Ratings have at most 3 decimals.
                     "CommunityRating" => item.CommunityRating.HasValue ? Math.Round((double)item.CommunityRating.Value, 4) : (double?)null,
+                    TmdbRatings.RatingProp => _tmdb?.Value(item, false),
+                    TmdbRatings.VotesProp  => _tmdb?.Value(item, true),
                     "Year"            => (double?)item.ProductionYear,
                     "Runtime"         => item.RunTimeTicks.HasValue
                                         ? (double?)(item.RunTimeTicks.Value / TimeSpan.TicksPerMinute) : null,
@@ -8317,7 +8483,7 @@ namespace HomeScreenCompanion
         /// <summary>Results block + Summary for a single-group run.</summary>
         private void WriteSingleRunFooter(GroupRunStats gs, DateTime startTime, bool dryRun, bool logMissing)
         {
-            if (_pickOnly) LastSingleRun = gs;   // read and let go by RunRandomPickAsync
+            if (_pickOnly || _timedRun) LastSingleRun = gs;   // read and let go by RunRandomPickAsync / RunTimedAsync
             _log.Blank();
             _log.Info("Results");
             WriteGroupBlock(gs, dryRun, logMissing);
