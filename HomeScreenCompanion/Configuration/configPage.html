@@ -2238,6 +2238,14 @@
                             <div class="fieldDescription">Puts top-list movies in the same collections as the original movie.</div>
                         </div>
 
+                        <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check-on" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkTopListOmitGenresAndStudios" checked />
+                                <span>Keep top-list shows out of More Like This<span class="hsc-adv-badge">Advanced</span></span>
+                            </label>
+                            <div class="fieldDescription">On by default. Leaves genres and studios off the shows in a show top-list, so they don't show up as extra shows with numbered posters under "More Like This" and on genre pages. Their details page then shows no genres or studio. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Features</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -2691,7 +2699,7 @@
                             <li><strong>MDBList</strong> — public lists work without a key; private lists need the <strong>MDBList API Key</strong>. MDBList's official lists (<code>/lists/official/…</code>) are always read without the key.</li>
                             <li><strong>TMDb</strong>: <em>your own lists</em> — paste the URL of any public or private list you made on themoviedb.org; <em>API endpoints</em> — paste a direct TMDb API URL (e.g. popular movies, top-rated, now-playing, or a specific collection); or <em>a page from the website</em> — Popular, Top Rated, In Theatres, Coming Soon, the TV pages, a keyword, genre, company or network page, a preset such as Hidden Gems, or a link with filters such as <code>themoviedb.org/movie?with_keywords=…</code>: you get the titles the page shows in a browser, in the same order, with every filter in the link (language included). Pages that depend on the country use <em>Country for website pages</em> under TMDb in Settings. All of them need a <strong>TMDb API Read Access Token</strong> in the Settings tab. TMDb itself gives no more than 500 pages of a list today (10,000 titles): with TMDb's <em>Max entries per list</em> in Settings set higher or to 0, the run log says when a list is cut there.</li>
                             <li><strong>JSON list</strong> — any other http(s) URL that returns JSON, such as a site's JSON export of a list. The JSON is a list, or an object with the list in <code>items</code>, <code>results</code>, <code>movies</code>, <code>shows</code> or <code>data</code>. Each entry needs an IMDb id (<code>imdb_id</code>, <code>imdb</code> or <code>imdbId</code>) or a TMDb id (<code>tmdb_id</code>, <code>tmdb</code>, <code>tmdbId</code> or <code>id</code>); <code>title</code>, <code>year</code> and <code>type</code> are read when there. No key is needed. Entries with a TMDb id only are looked up with the <strong>TMDb API Read Access Token</strong>. TMDb numbers movies and shows apart, so for an entry without a type the plugin takes the movie or the show whose title and year match the list; when that cannot be told, the entry is left out and the run log says so. Give such entries a <code>type</code> (<code>movie</code> or <code>show</code>) to be sure.</li>
-                            <li><strong>Test</strong> next to a URL checks that the list can be read; <em>Preview</em> shows which titles on the list are in your library and which are not. Titles that are not in your library get their poster, year and type from TMDb (with the TMDb token in Settings) or else from Emby's own metadata search.</li>
+                            <li><strong>Test</strong> next to a URL checks that the list can be read and shows the whole list, whatever its Max is; <em>Preview</em> shows which titles on the list are in your library and which are not. Titles that are not in your library get their poster, year and type from TMDb (with the TMDb token in Settings) or else from Emby's own metadata search.</li>
                             <li>If a site cannot be reached, the run log says why. Turn on <em>Preserve tags and collections on empty result</em> (Settings) to keep the old titles when a list comes back empty.</li>
                         </ul></div>
                 </div>
@@ -2717,6 +2725,18 @@
                             <li>When Emby makes a title a new item (a replaced file or a moved folder), the next sync finds it again by its IMDb, TMDb or TVDb id. Titles that are nowhere in the library any more are skipped and stay in the list as <em>Not found</em>. Copy/paste matches the titles on another server by IMDb/TMDb/TVDb id.</li>
                             <li><em>Preview</em> lists the titles that would get the tag, in your order.</li>
                             <li><em>Max items</em> caps how many of the titles are used (0 = all of them).</li>
+                        </ul></div>
+                </div>
+                <div id="help-more-timedruns" class="help-feature-row">
+                    <i class="md-icon help-feat-icon">update</i>
+                    <div><strong>Timed runs</strong> (Advanced) — in the <em>Timed runs</em> panel on the Source tab of an <em>External List</em>, <em>Smart Playlist</em>, <em>Local Collection</em> or <em>Local Playlist</em>. Useful for a list that changes during the day, such as a trending list.
+                        <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
+                            <li><em>Run every</em> <strong>1, 3, 6, 12 or 24 hours</strong>: the source is run on its own, as with <em>Run</em> on the card. The list is fetched again and its tag, collection, playlist, home row and top-list are updated.</li>
+                            <li>Runs start at whole hours in server time: every 3 hours is 00:00, 03:00, 06:00 and so on, every 24 hours is midnight. A run that was missed while the server was off is made a few minutes after it starts.</li>
+                            <li>The source is still updated by every full sync. If a sync is running at the whole hour, the timed run waits for it, and is left out if that sync (or <em>Run</em> on the card) already updated the source in the same period.</li>
+                            <li>A timed run is not shown in the log window or in <em>Last run</em>: it writes one line to the plugin's log (<em>Download logs</em>), and warnings show on the source card as after <em>Run</em>.</li>
+                            <li>When another source writes the same tag, a timed run can only add the tag: titles that leave the list keep it until the next full sync. The panel shows a warning then.</li>
+                            <li>Not on a source that is off or outside its schedule. Dry Run changes nothing.</li>
                         </ul></div>
                 </div>
                 <div id="help-more-randompick" class="help-feature-row">
@@ -2754,7 +2774,7 @@
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li><strong>AI Provider</strong> — <em>Anthropic Claude</em>, <em>Google Gemini</em>, <em>OpenAI (ChatGPT)</em>, <em>Ollama (Local)</em> or one of your <em>OpenAI-compatible</em> connections (listed by name). Each needs its key (or for Ollama its URL) and model under <em>AI Settings</em> in the Settings tab. Ollama is experimental: local models often know less about new titles and give wrong IMDb ids more often.</li>
                             <li><strong>Prompt</strong> — just say what you want, e.g. <em>"Feel-good comedies from the 80s"</em>. You don't need to ask for a format; the plugin's <em>system prompt</em> (Settings) already tells the AI how to answer.</li>
-                            <li><strong>Max items</strong> — how many titles you want. The AI is asked for more (up to twice as many) since some will not be in your library; the first ones found fill the list.</li>
+                            <li><strong>Max items</strong> — how many titles you want. The AI is asked for more (up to twice as many) since some will not be in your library or pass the filters; the first ones found that pass fill the list.</li>
                             <li><strong>Matching</strong> — by the IMDb id in the AI's answer; when that id is missing or not in your library, by exact title and year.</li>
                             <li><strong>Include recently watched for personalization</strong> — sends the chosen user's last watched titles (<em>Recent items to include</em>, default 20) with the prompt, for "recommended for you" lists. With <em>Ignore titles only marked as watched</em> (Settings) only real plays count.</li>
                             <li><strong>Refresh every … days</strong> — 0 asks the AI on every full sync. A higher number keeps the last answer (tags, collection and playlist stay) until that many days have passed; the log says when it is due. This saves paid calls and keeps the list steady.</li>
@@ -2763,7 +2783,7 @@
                 </div>
                 <div id="help-more-filters" class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_list</i>
-                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. On External, Local and Manual sources the filters are applied before <em>Max</em>, so the limit counts only titles that pass; on an AI source they are applied to the titles found, which can leave fewer than <em>Max items</em>.</div>
+                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. The filters are applied before <em>Max</em>, so the limit counts only titles that pass.</div>
                 </div>
                 <!-- 2b. YOUR NEXT WATCH -->
                 <div id="help-sec-2b" class="help-section">
@@ -3141,7 +3161,7 @@
                     </div>
                     <div class="mi-help-col">
                         <div class="mi-help-category">Metrics</div>
-                        Community Rating, Release Year, Runtime (minutes), Date Added (days ago), Date Modified (days ago), File Size (MB) — all support numeric operators
+                        Community Rating, TMDb Rating, TMDb Votes, Release Year, Runtime (minutes), Date Added (days ago), Date Modified (days ago), File Size (MB) — all support numeric operators
                     </div>
                     <div class="mi-help-col">
                         <div class="mi-help-category">Activity</div>
@@ -3401,7 +3421,7 @@
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>. Tick one and click <strong>Save Settings</strong>.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em>, which is shown in <em>Advanced</em> (and in <em>Basic</em> while it is off). Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bug_report</i>
                     <div><strong>Extended log</strong> <span style="opacity:0.6;">(Logging &amp; Troubleshooting)</span> — Shows source details, per-item changes, timings and error details in the log window. Turn it on when something isn't working as expected. The plugin's own log file (<em>Download logs</em>) always has these lines, also with it off.</div>
@@ -3421,6 +3441,10 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">collections_bookmark</i>
                     <div><strong>Show collections on top-list items</strong> <span style="opacity:0.6;">(Top-lists)</span> — Adds each top-list movie to the same collections as the original, so "Included in &lt;collection&gt;" also shows when a movie is opened from a top-list. Depending on the collection's sort order, it may then show the top-list version with its rank-badge poster. A ranked collection (<em>Keep the list order</em>) is left out: it keeps its own copies.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">visibility_off</i>
+                    <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">share</i>
@@ -3457,6 +3481,7 @@
                             <li><strong>Continue Watching Bump</strong> — every 6 hours, and when new episodes are added.</li>
                             <li><strong>Random pick</strong> — checks every 15 minutes and makes a new pick for sources with <em>Random pick</em> when their hour, day or week has changed. Also under <strong>Run → Other</strong>.</li>
                             <li><em>Schedule Switch</em> is not listed: every 15 minutes it starts the sync when a source's schedule starts or ends.</li>
+                            <li><em>Timed runs</em> on a source are not listed either: the plugin starts them by itself at whole hours.</li>
                         </ul></div>
                 </div>
                 <div class="help-feature-row">
@@ -3755,6 +3780,8 @@
 
                 <div class="help-section"><i class="md-icon help-section-icon">bar_chart</i>Metrics</div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Community Rating</span> — Emby/IMDB score, use numeric operators (=, &gt;, &gt;=, &lt;, &lt;=)</div></div>
+                <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">TMDb Rating</span> — TMDb's own user score (0–10), read from TMDb with the TMDb API key in Settings, whatever your library's metadata settings are. Movies and shows use their TMDb id; seasons and episodes use their show's score. A title with no votes on TMDb, or without a TMDb id, has no score and matches no TMDb Rating rule (a NOT rule neither). Scores are kept for 7 days: the first run with the rule reads them, which can take a few minutes on a large library. If TMDb cannot be read, the source is left as it is until the next run.</div></div>
+                <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">TMDb Votes</span> — how many votes the TMDb score is based on. Use it with TMDb Rating to skip titles with only a few votes, e.g. <i>TMDb Rating &gt;= 7</i> AND <i>TMDb Votes &gt;= 100</i>.</div></div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Year</span> — release year</div></div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Runtime</span> — in minutes</div></div>
                 <div class="help-feature-row"><i class="md-icon help-feat-icon">check_circle</i><div><span class="mi-help-prop">Date Added</span> / <span class="mi-help-prop">Date Modified</span> — number of days ago (e.g. <i>&lt;= 30</i> = last 30 days)</div></div>
