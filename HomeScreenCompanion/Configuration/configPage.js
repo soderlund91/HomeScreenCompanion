@@ -7758,6 +7758,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             PrioritizeHighQuality: view.querySelector('#chkPrioritizeHighQuality').checked,
             TopListMirrorCollections: view.querySelector('#chkTopListMirrorCollections').checked,
             TopListOmitGenresAndStudios: view.querySelector('#chkTopListOmitGenresAndStudios').checked,
+            TopListShowsOutOfFavorites: view.querySelector('#chkTopListShowsOutOfFavorites').checked,
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
@@ -7966,7 +7967,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
         RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
-        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', HideTopListLibraries: 'Hide HSC libraries',
+        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
@@ -16725,6 +16726,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkPrioritizeHighQuality').checked = !!config.PrioritizeHighQuality;
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
                 view.querySelector('#chkTopListOmitGenresAndStudios').checked = config.TopListOmitGenresAndStudios !== false;
+                view.querySelector('#chkTopListShowsOutOfFavorites').checked = config.TopListShowsOutOfFavorites !== false;
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;

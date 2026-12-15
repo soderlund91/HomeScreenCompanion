@@ -45,6 +45,8 @@ namespace HomeScreenCompanion
             ILibraryManager libraryManager, IUserDataManager userDataManager, RunLog log, CancellationToken cancellationToken)
         {
             if (users.Count == 0) return 0;
+            // A show top-list copy follows its original (ShowCopyStatus): only the original is bumped.
+            if (ShowTopList.IsCopy(series)) return 0;
 
             // Only real, numbered episodes outside specials take part in the order.
             var episodes = libraryManager.GetItemList(new InternalItemsQuery

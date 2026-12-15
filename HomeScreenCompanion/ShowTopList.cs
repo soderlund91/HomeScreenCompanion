@@ -310,9 +310,12 @@ namespace HomeScreenCompanion
                 foreach (var g in series.Genres ?? Array.Empty<string>()) Tag(sb, "genre", g);
                 foreach (var s in series.Studios ?? Array.Empty<string>()) Tag(sb, "studio", s);
             }
-            Tag(sb, "imdbid", series.GetProviderId("Imdb"));
-            Tag(sb, "tvdbid", series.GetProviderId("Tvdb"));
-            Tag(sb, "tmdbid", series.GetProviderId("Tmdb"));
+            // Keep top-list shows out of Favorites (ShowCopyStatus): with it on, only the TMDb id
+            // (or none), so the copy gets a user data key of its own.
+            var ids = ShowCopyStatus.IdsForCopy(series);
+            if (ids.Contains("Imdb")) Tag(sb, "imdbid", series.GetProviderId("Imdb"));
+            if (ids.Contains("Tvdb")) Tag(sb, "tvdbid", series.GetProviderId("Tvdb"));
+            if (ids.Contains("Tmdb")) Tag(sb, "tmdbid", series.GetProviderId("Tmdb"));
             sb.Append("  <lockedfields>SortName|Images</lockedfields>\n</tvshow>");
             return sb.ToString();
         }
@@ -405,6 +408,10 @@ namespace HomeScreenCompanion
 
             foreach (var copy in copies)
                 try { Refresh(copy, libraryManager, jsonSerializer, p => originalsByPath.TryGetValue(p, out var o) ? o : null); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+
+            // Keep top-list shows out of Favorites: the copies' watched status, filled in from the
+            // originals and back (ShowCopyStatus). After Refresh, which gives them their ids.
+            try { ShowCopyStatus.ReconcileFolder(folderPath); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
 
         // Brings one copy (series, season or episode) up to date with its original: rank, images
@@ -428,11 +435,25 @@ namespace HomeScreenCompanion
                 changed |= SetLocalImage(copy, ImageType.Thumb, Path.Combine(seriesDir, ThumbFileName));
 
                 var original = Guid.TryParse(entry.SeriesId, out var g) ? libraryManager.GetItemById(g) : null;
+                bool idsChanged = false;
                 if (original != null)
                 {
                     changed |= SyncMetadata(copy, original, isSeries: true);
                     changed |= LinkImages(copy, original, SeriesLinkedImageTypes);
+                    // Keep top-list shows out of Favorites: the ids decide the copy's user data key.
+                    // Emby fills only empty fields from the nfo, so a change is made here as well.
+                    idsChanged = ShowCopyStatus.SyncIds(copy, original);
+                    changed |= idsChanged;
                 }
+                // The series' PresentationUniqueKey follows its ids; Emby works it out again only
+                // when it refreshes the series. Set it now, so it and the children (below) agree.
+                changed |= ShowCopyStatus.SyncPresentationKey(copy, libraryManager);
+                if (changed)
+                    libraryManager.UpdateItem(copy, copy.GetParent(), ItemUpdateType.MetadataEdit, null);
+                // Seasons and episodes: the series' PresentationUniqueKey (Emby lists them by it, so
+                // a copy whose key changed showed no episodes) and, after new ids, their user data key.
+                ShowCopyStatus.SyncChildren(copy, idsChanged);
+                return changed;
             }
             else if (copy is Season season)
             {

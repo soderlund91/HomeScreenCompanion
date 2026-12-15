@@ -2306,6 +2306,14 @@
                             <div class="fieldDescription">On by default. Leaves genres and studios off the shows in a show top-list, so they don't show up as extra shows with numbered posters under "More Like This" and on genre pages. Their details page then shows no genres or studio. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
                         </div>
 
+                        <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check-on" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkTopListShowsOutOfFavorites" checked />
+                                <span>Keep top-list shows out of Favorites<span class="hsc-adv-badge">Advanced</span></span>
+                            </label>
+                            <div class="fieldDescription">On by default. Gives the shows in a show top-list their own watched status, which the plugin keeps the same as the original show's, both ways. Without it, a favorite show or episode shows up under Favorites once for each top-list it is on. A favorite or rating set on a top-list show moves to the original. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Features</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -3482,7 +3490,7 @@
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em>, which is shown in <em>Advanced</em> (and in <em>Basic</em> while it is off). Tick one and click <strong>Save Settings</strong>.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em> and <em>Keep top-list shows out of Favorites</em>, which are shown in <em>Advanced</em> (and in <em>Basic</em> while they are off). Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bug_report</i>
                     <div><strong>Extended log</strong> <span style="opacity:0.6;">(Logging &amp; Troubleshooting)</span> — Shows source details, per-item changes, timings and error details in the log window. Turn it on when something isn't working as expected. The plugin's own log file (<em>Download logs</em>) always has these lines, also with it off.</div>
@@ -3506,6 +3514,7 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
                     <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
+                    <div><strong>Keep top-list shows out of Favorites</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. Without it, Emby keeps a top-list show and your show as one: a favorite show or episode shows up under Favorites once for each top-list it is on, as well as the original. With this on, each top-list show gets its own watched status. The plugin keeps it the same as the original's both ways: watching an episode from the top-list marks it watched in your show, and a resume point follows along. A favorite or rating set on a top-list show moves to the original, so the heart on the top-list show turns off again after a few seconds. While <em>Dry Run Mode</em> is on, nothing is carried over; the next run catches up. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">share</i>
