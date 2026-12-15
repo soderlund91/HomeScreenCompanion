@@ -30,6 +30,7 @@ namespace HomeScreenCompanion
         private readonly IMediaSourceManager _mediaSourceManager;
         private readonly ITaskManager _taskManager;
         private readonly IUserDataManager _userDataManager;
+        private readonly IUserManager _userManager;
         private NewLibraryWatcher? _libraryWatcher;
 
         private readonly object _strmLock = new object();
@@ -39,7 +40,7 @@ namespace HomeScreenCompanion
         private readonly HashSet<long> _processedStrmIds = new HashSet<long>();
         private readonly HashSet<long> _showCopiesInFlight = new HashSet<long>();
 
-        public ServerEntryPoint(ILibraryManager libraryManager, ILogManager logManager, IJsonSerializer jsonSerializer, IProviderManager providerManager, IFileSystem fileSystem, ICollectionManager collectionManager, IItemRepository itemRepository, IMediaSourceManager mediaSourceManager, ITaskManager taskManager, IUserDataManager userDataManager, MediaBrowser.Controller.Session.ISessionManager sessionManager,
+        public ServerEntryPoint(ILibraryManager libraryManager, ILogManager logManager, IJsonSerializer jsonSerializer, IProviderManager providerManager, IFileSystem fileSystem, ICollectionManager collectionManager, IItemRepository itemRepository, IMediaSourceManager mediaSourceManager, ITaskManager taskManager, IUserDataManager userDataManager, IUserManager userManager, MediaBrowser.Controller.Session.ISessionManager sessionManager,
             MediaBrowser.Controller.Configuration.IServerConfigurationManager serverConfigurationManager)
         {
             // Emby's metadata country: the country TMDb website pages are read for unless Settings name one.
@@ -56,6 +57,7 @@ namespace HomeScreenCompanion
             _mediaSourceManager = mediaSourceManager;
             _taskManager = taskManager;
             _userDataManager = userDataManager;
+            _userManager = userManager;
             GentleMode.Initialize(sessionManager);
         }
 
@@ -75,6 +77,7 @@ namespace HomeScreenCompanion
             RankedCopyGuard.Initialize(_libraryManager, _collectionManager, _logger);
             RealTimeTagger.Initialize(_libraryManager, _logger);
             ShowTopList.Initialize(_itemRepository, _mediaSourceManager);
+            ShowCopyStatus.Initialize(_libraryManager, _userManager, _userDataManager, _itemRepository, _jsonSerializer, _logger);
 
             // Last run logs survive a restart (shown in the log modal and "Last run").
             LogStore.Initialize(Plugin.Instance.DataFolderPath, _jsonSerializer);
@@ -122,12 +125,15 @@ namespace HomeScreenCompanion
 
         // Played / marked played: a ranked copy, or a film with ranked copies, is checked once
         // playback has settled (RankedCopyGuard). Progress reports are skipped: the stop follows.
+        // A show episode, season or series: its top-list copies and original are kept in step
+        // (ShowCopyStatus, Keep top-list shows out of Favorites).
         private void OnUserDataSaved(object sender, UserDataSaveEventArgs e)
         {
             try
             {
                 if (e?.Item == null || e.SaveReason == UserDataSaveReason.PlaybackProgress) return;
                 RankedCopyGuard.QueueFilm(e.Item);
+                ShowCopyStatus.OnUserDataSaved(e);
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
@@ -207,10 +213,13 @@ namespace HomeScreenCompanion
 
         // A new ranked-collection copy gets its film's real-poster badge (only on add: copies are
         // saved often, and each rebuild of the badge map reads every movie).
+        // A new show copy episode gets its original's watched status (ShowCopyStatus).
         private void OnItemAdded(object sender, ItemChangeEventArgs e)
         {
             if (e.Item is MediaBrowser.Controller.Entities.Movies.Movie && RankedCollections.IsRankedCopy(e.Item))
                 RealPosterBadges.RankedCopyAdded();
+            if (e.Item is MediaBrowser.Controller.Entities.TV.Episode && !e.Item.IsVirtualItem && ShowTopList.IsCopy(e.Item))
+                ShowCopyStatus.QueueCopy(e.Item);
         }
 
         private void ProcessItem(BaseItem item)

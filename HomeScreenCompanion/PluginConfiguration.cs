@@ -68,6 +68,12 @@ namespace HomeScreenCompanion
         // with its film as a version and does not show up there. On by default, also for existing
         // users (owner, 2026-12-14: a bug fix that can be switched off). Advanced.
         public bool TopListOmitGenresAndStudios { get; set; } = true;
+        // Keeps show top-list copies out of Favorites (ShowCopyStatus, owner 2026-12-15): a copy
+        // series keeps only its TMDb id (none without a TVDb or IMDb id), so it gets a user data
+        // key of its own, and HSC carries watched status over both ways and moves a favorite or
+        // rating set on a copy to the original. On by default, also for existing users (a bug fix
+        // that can be switched off, like TopListOmitGenresAndStudios). Advanced.
+        public bool TopListShowsOutOfFavorites { get; set; } = true;
         // Settings > Features: show the Copy / Paste buttons and the Import collection button.
         public bool ShowCopyPasteButtons { get; set; } = false;
         public bool ShowImportCollectionButton { get; set; } = false;

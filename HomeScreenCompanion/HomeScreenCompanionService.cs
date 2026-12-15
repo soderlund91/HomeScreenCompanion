@@ -832,6 +832,8 @@ namespace HomeScreenCompanion
         public bool TopListMirrorCollections { get; set; }
         // Null in backups made before the setting: the current setting is kept.
         public bool? TopListOmitGenresAndStudios { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public bool? TopListShowsOutOfFavorites { get; set; }
         public bool ShowCopyPasteButtons { get; set; }
         public bool ShowImportCollectionButton { get; set; }
         public bool RankedCollectionsEnabled { get; set; }
@@ -4214,6 +4216,7 @@ public class HomeScreenCompanionService : IService
                     PrioritizeHighQuality     = config.PrioritizeHighQuality,
                     TopListMirrorCollections  = config.TopListMirrorCollections,
                     TopListOmitGenresAndStudios = config.TopListOmitGenresAndStudios,
+                    TopListShowsOutOfFavorites = config.TopListShowsOutOfFavorites,
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
@@ -4379,6 +4382,7 @@ public class HomeScreenCompanionService : IService
                     mirrorChanged = config.TopListMirrorCollections != s.TopListMirrorCollections;
                     config.TopListMirrorCollections  = s.TopListMirrorCollections;
                     if (s.TopListOmitGenresAndStudios != null) config.TopListOmitGenresAndStudios = s.TopListOmitGenresAndStudios.Value;
+                    if (s.TopListShowsOutOfFavorites != null) config.TopListShowsOutOfFavorites = s.TopListShowsOutOfFavorites.Value;
                     config.ShowCopyPasteButtons      = s.ShowCopyPasteButtons;
                     config.ShowImportCollectionButton = s.ShowImportCollectionButton;
                     config.RankedCollectionsEnabled  = s.RankedCollectionsEnabled;

@@ -7758,6 +7758,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             PrioritizeHighQuality: view.querySelector('#chkPrioritizeHighQuality').checked,
             TopListMirrorCollections: view.querySelector('#chkTopListMirrorCollections').checked,
             TopListOmitGenresAndStudios: view.querySelector('#chkTopListOmitGenresAndStudios').checked,
+            TopListShowsOutOfFavorites: view.querySelector('#chkTopListShowsOutOfFavorites').checked,
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
@@ -7966,7 +7967,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
         RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
-        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', HideTopListLibraries: 'Hide HSC libraries',
+        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
@@ -9887,9 +9888,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // The titles on the External and AI lists that are not in the library, and the aired episodes the
     // library lacks of the shows on them (MissingTitles.cs). The sync saves the lists; the server
     // compares them with the library each time the tab opens.
+    // Movies and shows show as a poster grid or a list (HomeScreenCompanion_MissingView), drawn a part
+    // at a time as the page scrolls; a poster is asked for (MissingPosters) only once its card is near
+    // the screen. One list can be picked (the list picker, or a card on the Lists sub-tab).
+    var _mtPosters = {};   // poster URL by title key, for titles not in the library: kept while the page is open
     function loadMissingTab(view) {
         var container = view.querySelector('#mtContainer');
         if (!container) return;
+        if (container._mtStop) container._mtStop();
         // First visit: open the sub-tab picked last time in this browser.
         if (!view.querySelector('#tabMissing .mt-sub-tab-btn.active')) showMissingSubTab(view, savedMissingSubTab(), false);
         container.innerHTML = '<div style="padding:20px;color:var(--theme-text-secondary);display:flex;align-items:center;gap:10px;">Loading <span class="tc-dot-loader"><span></span><span></span><span></span></span></div>';
@@ -9901,8 +9907,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             });
     }
 
-    // Shows one of the Missing tab's sub-tabs (movies, shows, export). Export is Advanced: while its
-    // tab is hidden the Movies list shows instead. remember = store the choice in this browser.
+    // Shows one of the Missing tab's sub-tabs (movies, shows, lists, export). Export is Advanced: while
+    // its tab is hidden the Movies list shows instead. remember = store the choice in this browser.
     function showMissingSubTab(root, key, remember) {
         var tab = root.id === 'tabMissing' ? root : root.querySelector('#tabMissing');
         if (!tab) return;
@@ -9911,17 +9917,19 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         tab.querySelectorAll('.mt-sub-tab-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
         tab.querySelector('#mtListPane').style.display = key === 'export' ? 'none' : '';
         tab.querySelector('#mtExportPanel').style.display = key === 'export' ? '' : 'none';
-        var movies = tab.querySelector('#mtMovies'), shows = tab.querySelector('#mtShows');
-        if (movies) movies.style.display = key === 'movies' ? '' : 'none';
-        if (shows) shows.style.display = key === 'shows' ? '' : 'none';
         var container = tab.querySelector('#mtContainer');
-        if (container && container._mtApplySearch && movies) container._mtApplySearch();
+        if (container && container._mtSetTab && key !== 'export') container._mtSetTab(key);
         if (remember) { try { localStorage.setItem('HomeScreenCompanion_MissingList', key); } catch (e) { } }
     }
     function savedMissingSubTab() {
         var k = 'movies';
         try { k = localStorage.getItem('HomeScreenCompanion_MissingList') || 'movies'; } catch (e) { }
-        return ['movies', 'shows', 'export'].indexOf(k) >= 0 ? k : 'movies';
+        return ['movies', 'shows', 'lists', 'export'].indexOf(k) >= 0 ? k : 'movies';
+    }
+    function savedMissingView() {
+        var v = 'grid';
+        try { v = localStorage.getItem('HomeScreenCompanion_MissingView') || 'grid'; } catch (e) { }
+        return v === 'list' ? 'list' : 'grid';
     }
 
     // A setting's warning (data-show-when="<checkbox id>") shows only while that box is ticked:
@@ -9980,32 +9988,139 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var movies = data.Movies || [], shows = data.Shows || [];
 
         function plural(n, one) { return n + ' ' + (n === 1 ? one : one + 's'); }
+
+        // Each title once more: its kind, its search text, its place in the server's (name) order,
+        // and the key its poster is kept under.
+        function prep(t, i, show) {
+            t._show = show;
+            t._i = i;
+            t.Lists = t.Lists || [];
+            t.Places = t.Places || [];
+            t._q = ((t.Name || '') + ' ' + (t.Year || '') + ' ' + t.Lists.join(' ')).toLowerCase();
+            t._pk = t.Imdb ? 'imdb:' + t.Imdb : t.Tmdb ? 'tmdb:' + (show ? 'show' : '') + ':' + t.Tmdb : '';
+        }
+        movies.forEach(function (m, i) { prep(m, i, false); });
+        shows.forEach(function (s, i) { prep(s, i, true); });
+        var byPk = {};
+        movies.concat(shows).forEach(function (t) { if (t._pk && !byPk[t._pk]) byPk[t._pk] = t; });
+
+        // The lists, and how many of their titles each sub-tab holds.
+        var lists = (data.Lists || []).map(function (l) { return { name: l.Name, titles: l.Titles || 0, movies: 0, shows: 0, gaps: 0 }; });
+        var listByName = {};
+        lists.forEach(function (l) { listByName[l.name] = l; });
+        movies.forEach(function (m) { m.Lists.forEach(function (n) { if (listByName[n]) listByName[n].movies++; }); });
+        shows.forEach(function (s) { s.Lists.forEach(function (n) { var l = listByName[n]; if (l) { if (s.LibraryId) l.gaps++; else l.shows++; } }); });
+
+        // What is picked survives the Reload button, not a new visit to the page.
+        var st = container._mtState = container._mtState || { tab: 'movies', list: '', sort: 'name', sortChosen: false, q: '' };
+        if (st.list && !listByName[st.list]) st.list = '';
+        st.view = savedMissingView();
+
+        var updated = data.UpdatedUtc ? new Date(data.UpdatedUtc) : null;
+        view.querySelector('#mtIntro').innerHTML = !data.HasData
+            ? '<div class="hsc-callout" style="margin-bottom:16px;"><i class="md-icon">info</i><span>Nothing here yet. The list is made during the next sync of Tags &amp; Collections (or <em>Run</em> on a source).</span></div>'
+            : '<p class="textMuted" style="font-size:0.9em;margin:0 0 16px;">Titles on your ' + plural(lists.length || data.ListCount || 0, 'External or AI list') +
+              ' that are not in your library. A title on several lists is shown once.' +
+              (updated ? ' Lists read ' + escapeHtml(updated.toLocaleString()) + '.' : '') + '</p>';
+
+        container.innerHTML =
+            (data.HasData ?
+                '<div class="mt-toolbar">' +
+                    '<div class="mt-search"><i class="md-icon">search</i><input type="search" class="mt-q" autocomplete="off" spellcheck="false" aria-label="Search" /></div>' +
+                    '<select class="mt-select mt-list-sel" title="Show only the titles from one list" aria-label="List"></select>' +
+                    '<select class="mt-select mt-sort-sel" title="Sort" aria-label="Sort"></select>' +
+                    '<div class="mt-seg" role="group" aria-label="View">' +
+                        '<button type="button" data-view="grid" title="Posters" aria-label="Posters"><i class="md-icon">grid_view</i></button>' +
+                        '<button type="button" data-view="list" title="List" aria-label="List"><i class="md-icon">view_list</i></button>' +
+                    '</div>' +
+                '</div>' : '') +
+            '<div class="mt-focus" style="display:none;"></div>' +
+            '<div class="mt-nokey"></div>' +
+            '<div class="mt-items"></div>' +
+            '<div class="mt-more"></div>';
+        var qEl = container.querySelector('.mt-q'), listSel = container.querySelector('.mt-list-sel'),
+            sortSel = container.querySelector('.mt-sort-sel'), seg = container.querySelector('.mt-seg'),
+            focusEl = container.querySelector('.mt-focus'), noKeyEl = container.querySelector('.mt-nokey'),
+            itemsEl = container.querySelector('.mt-items'), moreEl = container.querySelector('.mt-more');
+        if (qEl) qEl.value = st.q;
+
+        // ---- Pieces of a title ----
+        function rankOn(t, name) {
+            for (var i = 0; i < t.Places.length; i++) if (t.Places[i].List === name) return t.Places[i].Rank || null;
+            return null;
+        }
+        function showCount(s, short) {
+            if (!s.EpisodesKnown) return s.LibraryId ? '' : 'episodes not known';
+            if (s.LibraryId) return short ? plural(s.MissingEpisodes, 'episode') + ' missing' : s.MissingEpisodes + ' of ' + plural(s.AiredEpisodes, 'episode') + ' missing';
+            return plural(s.AiredEpisodes, 'episode');
+        }
         function yearHtml(y) { return y ? '<span class="mt-year">(' + y + ')</span>' : ''; }
-        function linksHtml(t, tmdbType) {
+        function linksHtml(t) {
+            var tmdbType = t._show ? 'tv' : 'movie';
             return '<span class="mt-links">' +
                 (t.Imdb ? '<a href="https://www.imdb.com/title/' + encodeURIComponent(t.Imdb) + '/" target="_blank" rel="noopener" title="Open on IMDb">IMDb</a>' : '') +
                 (t.Tmdb ? '<a href="https://www.themoviedb.org/' + tmdbType + '/' + encodeURIComponent(t.Tmdb) + '" target="_blank" rel="noopener" title="Open on TMDb">TMDb</a>' : '') +
                 '</span>';
         }
-        function listsHtml(t) {
-            var lists = t.Lists || [];
-            return '<span class="mt-lists" title="' + escapeHtml('On: ' + lists.join(', ')) + '">' + escapeHtml(lists.join(', ')) + '</span>';
+        function placesText(t) {
+            return t.Places.map(function (p) { return p.List + (p.Rank ? ' (#' + p.Rank + ' of ' + p.Of + ')' : ''); }).join(', ');
         }
-        function searchText(t) { return ((t.Name || '') + ' ' + (t.Year || '') + ' ' + (t.Lists || []).join(' ')).toLowerCase(); }
-
-        function movieRow(m) {
-            return '<div class="mt-row" data-search="' + escapeHtml(searchText(m)) + '"><div class="mt-head"><span class="mt-chev-spacer"></span>' +
-                '<span class="mt-title">' + escapeHtml(m.Name) + yearHtml(m.Year) + '</span>' +
-                listsHtml(m) + linksHtml(m, 'movie') + '</div></div>';
+        // The poster: a show in the library has its own; another title's comes from MissingPosters.
+        // An element that still needs one carries data-pk and is watched until it is near the screen.
+        function posterHtml(t, cls, small) {
+            var url = t._show && t.LibraryId
+                ? window.ApiClient.getImageUrl(t.LibraryId, { type: 'Primary', maxHeight: small ? 90 : 330 })
+                : _mtPosters[t._pk];
+            if (url && small) url = url.replace('/t/p/w185/', '/t/p/w92/');
+            var wait = !url && t._pk && !noPoster[t._pk];
+            return '<span class="' + cls + '"' + (wait ? ' data-pk="' + escapeHtml(t._pk) + '"' : '') + '>' +
+                '<i class="md-icon">' + (t._show ? 'tv' : 'movie') + '</i>' +
+                (url ? '<img src="' + escapeHtml(url) + '" alt="" loading="lazy" decoding="async" />' : '');
         }
 
+        function cardHtml(t, i) {
+            var rank = st.list ? rankOn(t, st.list) : null;
+            var meta = [];
+            if (t.Year) meta.push(t.Year);
+            if (t._show) { var c = t.LibraryId ? showCount(t, true) : 'Not in library'; if (c) meta.push(c); }
+            else if (t.Lists.length > 1) meta.push(t.Lists.length + ' lists');
+            return '<div class="mt-card" role="button" tabindex="0" data-i="' + i + '" title="' + escapeHtml(t.Name + (t.Year ? ' (' + t.Year + ')' : '') + '\nOn: ' + placesText(t)) + '">' +
+                posterHtml(t, 'mt-poster', false) +
+                (rank ? '<span class="mt-rank">#' + rank + '</span>' : '') +
+                (t._show && t.LibraryId ? '<span class="mt-pill lib">In library</span>' : '') +
+                '</span>' +
+                '<div class="mt-card-title">' + escapeHtml(t.Name) + '</div>' +
+                '<div class="mt-card-meta">' + escapeHtml(meta.join(' · ')) + '</div>' +
+                '</div>';
+        }
+
+        function rowHtml(t, i) {
+            var rank = st.list ? rankOn(t, st.list) : null;
+            var open = t._show && t.Seasons && t.Seasons.length > 0;
+            var count = t._show ? showCount(t, false) : '';
+            var pill = !t._show ? ''
+                : t.LibraryId ? '<a class="mt-pill lib mt-nav" href="javascript:void(0)" data-navid="' + escapeHtml(t.LibraryId) + '" title="Open the show in Emby" style="text-decoration:none;">In library</a>'
+                : '<span class="mt-pill nolib">Not in library</span>';
+            return '<div class="mt-row' + (t._show ? ' mt-show' : '') + '" data-i="' + i + '"' + (t._show ? ' data-tmdb="' + escapeHtml(t.Tmdb || '') + '"' : '') + '>' +
+                '<div class="mt-head' + (open ? ' mt-toggle' : '') + '">' +
+                (open ? '<i class="md-icon mt-chev">chevron_right</i>' : '<span class="mt-chev-spacer"></span>') +
+                posterHtml(t, 'mt-thumb', true) + '</span>' +
+                (rank ? '<span class="mt-rank">#' + rank + '</span>' : '') +
+                '<span class="mt-title">' + escapeHtml(t.Name) + yearHtml(t.Year) + '</span>' +
+                '<span class="mt-lists" title="' + escapeHtml('On: ' + placesText(t)) + '">' + escapeHtml(t.Lists.join(', ')) + '</span>' +
+                (count ? '<span class="mt-count">' + count + '</span>' : '') + pill + linksHtml(t) + '</div>' +
+                (open ? '<div class="mt-body"></div>' : '') +
+                '</div>';
+        }
+
+        // ---- Seasons and episodes of a show ----
         function episodeRow(e) {
             return '<div class="mt-ep"><span class="mt-ep-num">E' + String(e.Number).padStart(2, '0') + '</span>' +
                 '<span class="mt-ep-name">' + escapeHtml(e.Name || '') + '</span>' +
                 '<span class="mt-ep-date">' + escapeHtml(e.AirDate || '') + '</span></div>';
         }
         function seasonRow(se) {
-            // A show that is not in the library comes without its episodes: read when a season opens.
+            // A show that is not in the library comes without its episodes: read when the show opens.
             var later = se.Episodes.length === 0;
             var all = later || se.Episodes.length === se.AiredEpisodes;
             var label = all ? 'all ' + plural(se.AiredEpisodes, 'episode') : se.Episodes.length + ' of ' + plural(se.AiredEpisodes, 'episode');
@@ -10013,91 +10128,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             return '<div class="mt-season' + (all ? '' : ' mt-open') + (later ? ' mt-later' : '') + '" data-season="' + se.Number + '"><div class="mt-head mt-toggle">' +
                 '<i class="md-icon mt-chev">chevron_right</i>' +
                 '<span class="mt-title">Season ' + se.Number + '</span><span class="mt-count">' + label + '</span></div>' +
-                '<div class="mt-body">' + (later ? '<div class="mt-ep" style="color:var(--theme-text-secondary);">Loading…</div>' : se.Episodes.map(episodeRow).join('')) + '</div></div>';
+                '<div class="mt-body">' + (later ? '<div class="mt-ep" style="opacity:0.7;">Loading…</div>' : se.Episodes.map(episodeRow).join('')) + '</div></div>';
         }
-        function showRow(s) {
-            var inLib = !!s.LibraryId;
-            var pill = inLib
-                ? '<a class="mt-pill lib mt-nav" href="javascript:void(0)" data-navid="' + escapeHtml(s.LibraryId) + '" title="Open the show in Emby" style="text-decoration:none;">In library</a>'
-                : '<span class="mt-pill nolib">Not in library</span>';
-            var count = !s.EpisodesKnown ? (inLib ? '' : '<span title="TMDb has no episodes for this show (no TMDb id, or it could not be read on the last sync).">episodes not known</span>')
-                : inLib ? s.MissingEpisodes + ' of ' + plural(s.AiredEpisodes, 'episode') + ' missing'
-                : plural(s.AiredEpisodes, 'episode');
-            var open = s.Seasons && s.Seasons.length > 0;
-            return '<div class="mt-row mt-show" data-tmdb="' + escapeHtml(s.Tmdb || '') + '" data-search="' + escapeHtml(searchText(s)) + '">' +
-                '<div class="mt-head' + (open ? ' mt-toggle' : '') + '">' +
-                (open ? '<i class="md-icon mt-chev">chevron_right</i>' : '<span class="mt-chev-spacer"></span>') +
-                '<span class="mt-title">' + escapeHtml(s.Name) + yearHtml(s.Year) + '</span>' +
-                listsHtml(s) + (count ? '<span class="mt-count">' + count + '</span>' : '') + pill + linksHtml(s, 'tv') + '</div>' +
-                (open ? '<div class="mt-body">' + s.Seasons.map(seasonRow).join('') + '</div>' : '') +
-                '</div>';
-        }
-
-
-        var updated = data.UpdatedUtc ? new Date(data.UpdatedUtc) : null;
-        var intro = !data.HasData
-            ? '<div class="hsc-callout" style="margin-bottom:16px;"><i class="md-icon">info</i><span>Nothing here yet. The list is made during the next sync of Tags &amp; Collections (or <em>Run</em> on a source).</span></div>'
-            : '<p class="textMuted" style="font-size:0.9em;margin:0 0 16px;">Titles on your ' + plural(data.ListCount || 0, 'External or AI list') +
-              ' that are not in your library. A title on several lists is shown once.' +
-              (updated ? ' Lists read ' + escapeHtml(updated.toLocaleString()) + '.' : '') + '</p>';
-        var noKey = data.HasData && !data.HasTmdbKey
-            ? '<div class="hsc-callout warning" style="margin-bottom:12px;"><i class="md-icon">warning</i><span>Add a TMDb key under <em>Settings › External list settings</em> to see which episodes are missing. Until then only shows that are not in your library are listed.</span></div>'
-            : '';
-
-        view.querySelector('#mtIntro').innerHTML = intro;
-        view.querySelectorAll('#tabMissing .mt-tab-count').forEach(function (c) {
-            c.textContent = '(' + (c.dataset.count === 'shows' ? shows.length : movies.length) + ')';
-        });
-        container.innerHTML =
-            '<div style="margin-bottom:12px;"><input type="text" id="mtSearch" placeholder="Search titles or lists…" style="background:rgba(128,128,128,0.08);border:1px solid var(--line-color);border-radius:6px;padding:5px 10px;font-size:0.9em;color:inherit;width:400px;max-width:100%;" /></div>' +
-            '<div id="mtMovies">' +
-            (movies.length ? movies.map(movieRow).join('') : '<div style="color:var(--theme-text-secondary);padding:8px 0;">' + (data.HasData ? 'Every movie on your lists is in your library.' : '') + '</div>') +
-            '</div>' +
-            '<div id="mtShows" style="display:none;">' + noKey +
-            (shows.length ? shows.map(showRow).join('') : '<div style="color:var(--theme-text-secondary);padding:8px 0;">' + (data.HasData ? 'No shows or episodes are missing.' : '') + '</div>') +
-            '</div>' +
-            '<div id="mtNoHits" style="display:none;color:var(--theme-text-secondary);padding:8px 0;">No titles match the search.</div>';
-
-        function applySearch() {
-            var q = (container.querySelector('#mtSearch').value || '').trim().toLowerCase();
-            var moviesEl = container.querySelector('#mtMovies');
-            var list = moviesEl.style.display !== 'none' ? moviesEl : container.querySelector('#mtShows');
-            var hits = 0;
-            container.querySelectorAll('.mt-row').forEach(function (r) {
-                var hit = !q || r.dataset.search.indexOf(q) >= 0;
-                r.style.display = hit ? '' : 'none';
-                if (hit && list.contains(r)) hits++;
-            });
-            container.querySelector('#mtNoHits').style.display = q && hits === 0 ? '' : 'none';
-        }
-        container.querySelector('#mtSearch').addEventListener('input', applySearch);
-        container._mtApplySearch = applySearch;
-        var activeMt = view.querySelector('#tabMissing .mt-sub-tab-btn.active');
-        showMissingSubTab(view, activeMt ? activeMt.dataset.mtTab : savedMissingSubTab(), false);
-
-        container.onclick = function (e) {
-            var nav = e.target.closest('.mt-nav');
-            if (nav) {
-                var serverId = (window.ApiClient && window.ApiClient.serverId) ? window.ApiClient.serverId() : '';
-                window.open(window.location.href.split('#')[0] + '#!/item?id=' + encodeURIComponent(nav.dataset.navid) +
-                    (serverId ? '&serverId=' + encodeURIComponent(serverId) : ''), '_blank');
-                return;
-            }
-            if (e.target.closest('.mt-links a')) return;
-            var head = e.target.closest('.mt-toggle');
-            if (!head) return;
-            var box = head.parentElement;
-            box.classList.toggle('mt-open');
-            // A show without its episodes reads them as soon as it opens, so its seasons are ready.
-            if (box.classList.contains('mt-open') && (box.classList.contains('mt-later') || box.querySelector('.mt-later'))) loadShowEpisodes(box.closest('.mt-show'));
-        };
-
         // Fills every season of a show that came without its episodes (one request per show).
         function loadShowEpisodes(showEl) {
             if (!showEl || showEl.dataset.loading) return;
             showEl.dataset.loading = '1';
             var fail = function (text) {
-                showEl.querySelectorAll('.mt-later > .mt-body').forEach(function (b) { b.innerHTML = '<div class="mt-ep" style="color:var(--theme-text-secondary);">' + escapeHtml(text) + '</div>'; });
+                showEl.querySelectorAll('.mt-later > .mt-body').forEach(function (b) { b.innerHTML = '<div class="mt-ep" style="opacity:0.7;">' + escapeHtml(text) + '</div>'; });
                 delete showEl.dataset.loading;
             };
             fetch(window.ApiClient.getUrl('HomeScreenCompanion/MissingTitles/Episodes', { Tmdb: showEl.dataset.tmdb }), { headers: { 'X-MediaBrowser-Token': window.ApiClient.accessToken() } })
@@ -10113,6 +10151,340 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 })
                 .catch(function (err) { fail('The episodes could not be loaded (' + err.message + ').'); });
         }
+        // A click on a show's or a season's head: open or close it. A list row draws its seasons the
+        // first time it opens. True when the click was one.
+        function toggle(e) {
+            var head = e.target.closest('.mt-toggle');
+            if (!head) return false;
+            var box = head.parentElement;
+            var body = box.querySelector(':scope > .mt-body');
+            if (body && box.classList.contains('mt-row') && !body.dataset.filled) {
+                var t = shown[+box.dataset.i];
+                if (t) body.innerHTML = t.Seasons.map(seasonRow).join('');
+                body.dataset.filled = '1';
+            }
+            box.classList.toggle('mt-open');
+            var showEl = box.closest('.mt-show');
+            if (box.classList.contains('mt-open') && showEl && showEl.querySelector('.mt-later')) loadShowEpisodes(showEl);
+            return true;
+        }
+        function openInEmby(id) {
+            var serverId = (window.ApiClient && window.ApiClient.serverId) ? window.ApiClient.serverId() : '';
+            window.open(window.location.href.split('#')[0] + '#!/item?id=' + encodeURIComponent(id) +
+                (serverId ? '&serverId=' + encodeURIComponent(serverId) : ''), '_blank');
+        }
+
+        // ---- Posters ----
+        // Asked 25 at a time, one request after the other, newest first (the cards just scrolled to).
+        // A title without a poster keeps its icon; it is asked again on the next visit to the page.
+        var noPoster = {}, queue = [], busy = false, flushTimer = null, detail = null;
+        var posterIo = 'IntersectionObserver' in window ? new IntersectionObserver(function (entries) {
+            entries.forEach(function (en) {
+                if (!en.isIntersecting) return;
+                posterIo.unobserve(en.target);
+                var t = byPk[en.target.dataset.pk];
+                if (t && queue.indexOf(t) < 0) queue.push(t);
+            });
+            if (queue.length && !flushTimer) flushTimer = setTimeout(flush, 80);
+        }, { rootMargin: '400px 0px' }) : null;
+        function watchPosters(root) {
+            if (!posterIo) return;
+            root.querySelectorAll('[data-pk]:not([data-watched])').forEach(function (el) { el.dataset.watched = '1'; posterIo.observe(el); });
+        }
+        function putPoster(pk) {
+            var url = _mtPosters[pk];
+            [itemsEl, detail].forEach(function (root) {
+                if (!root) return;
+                root.querySelectorAll('[data-pk="' + pk + '"]').forEach(function (el) {
+                    el.removeAttribute('data-pk');
+                    if (!url) return;
+                    var img = document.createElement('img');
+                    img.alt = ''; img.decoding = 'async';
+                    img.src = el.classList.contains('mt-thumb') ? url.replace('/t/p/w185/', '/t/p/w92/') : url;
+                    el.appendChild(img);
+                });
+            });
+        }
+        function flush() {
+            flushTimer = null;
+            if (busy || !queue.length || !container.isConnected) return;
+            var chunk = queue.splice(Math.max(0, queue.length - 25), 25).filter(function (t) { return !_mtPosters[t._pk] && !noPoster[t._pk]; });
+            if (!chunk.length) { flush(); return; }
+            busy = true;
+            window.ApiClient.ajax({
+                type: 'POST',
+                url: window.ApiClient.getUrl('HomeScreenCompanion/MissingPosters'),
+                data: JSON.stringify({ Titles: chunk.map(function (t) { return { Imdb: t.Imdb || '', Tmdb: t.Tmdb || '', Type: t._show ? 'show' : '', Name: t.Name || '' }; }) }),
+                contentType: 'application/json',
+                dataType: 'json'
+            }).then(function (answers) {
+                chunk.forEach(function (t) {
+                    var a = (answers || []).filter(function (x) {
+                        return (x.Imdb && x.Imdb === t.Imdb) || (!x.Imdb && !t.Imdb && x.Tmdb && x.Tmdb === t.Tmdb);
+                    })[0];
+                    if (a && a.ImageUrl) _mtPosters[t._pk] = a.ImageUrl; else noPoster[t._pk] = true;
+                    putPoster(t._pk);
+                });
+            }, function () {
+                chunk.forEach(function (t) { noPoster[t._pk] = true; putPoster(t._pk); });
+            }).then(function () { busy = false; flush(); });
+        }
+        // A poster that does not load (a show in the library without one): the icon stays.
+        if (!container._mtImgErr) {
+            container._mtImgErr = true;
+            container.addEventListener('error', function (e) { if (e.target && e.target.tagName === 'IMG') e.target.remove(); }, true);
+        }
+
+        // ---- The visible list, drawn a part at a time ----
+        var shown = [], drawn = 0;
+        var moreIo = 'IntersectionObserver' in window ? new IntersectionObserver(function (entries) {
+            if (entries.some(function (en) { return en.isIntersecting; })) drawMore();
+        }, { rootMargin: '800px 0px' }) : null;
+
+        function current() {
+            var q = st.q.trim().toLowerCase();
+            var arr = (st.tab === 'shows' ? shows : movies).filter(function (t) {
+                return (!st.list || t.Lists.indexOf(st.list) >= 0) && (!q || t._q.indexOf(q) >= 0);
+            });
+            var s = st.sort, ranks = {};
+            if (s === 'rank') arr.forEach(function (t) { var r = rankOn(t, st.list); ranks[t._i] = r == null ? 1e9 : r; });
+            return arr.sort(function (a, b) {
+                var d = 0;
+                if (s === 'rank') d = ranks[a._i] - ranks[b._i];
+                else if (s === 'newest') d = (b.Year || 0) - (a.Year || 0);
+                else if (s === 'oldest') d = (a.Year || 9999) - (b.Year || 9999);
+                else if (s === 'lists') d = b.Lists.length - a.Lists.length;
+                else if (s === 'episodes') d = (b.MissingEpisodes || 0) - (a.MissingEpisodes || 0);
+                return d || a._i - b._i;
+            });
+        }
+        function drawMore() {
+            var next = shown.slice(drawn, drawn + (st.view === 'grid' ? 60 : 100));
+            if (!next.length) return;
+            var from = drawn;
+            drawn += next.length;
+            itemsEl.insertAdjacentHTML('beforeend', next.map(function (t, k) { return st.view === 'grid' ? cardHtml(t, from + k) : rowHtml(t, from + k); }).join(''));
+            watchPosters(itemsEl);
+            // Still near the screen after this part: one more (observing again reports it afresh).
+            if (moreIo) { moreIo.unobserve(moreEl); if (drawn < shown.length) moreIo.observe(moreEl); }
+            else if (drawn < shown.length) drawMore();
+        }
+
+        function tabCount(l, tab) { return tab === 'shows' ? l.shows + l.gaps : l.movies; }
+        function draw() {
+            if (posterIo) posterIo.disconnect();
+            if (moreIo) moreIo.disconnect();
+            queue = [];
+            var l = st.list ? listByName[st.list] : null;
+            view.querySelectorAll('#tabMissing .mt-tab-count').forEach(function (c) {
+                var n = c.dataset.count === 'lists' ? lists.length : l ? tabCount(l, c.dataset.count) : (c.dataset.count === 'shows' ? shows.length : movies.length);
+                c.textContent = '(' + n + ')';
+            });
+            var onLists = st.tab === 'lists';
+            if (qEl) {
+                qEl.placeholder = onLists ? 'Search lists…' : 'Search titles or lists…';
+                listSel.style.display = sortSel.style.display = seg.style.display = onLists ? 'none' : '';
+                listSel.innerHTML = '<option value="">All lists (' + (st.tab === 'shows' ? shows.length : movies.length) + ')</option>' +
+                    lists.map(function (x) { return '<option value="' + escapeHtml(x.name) + '">' + escapeHtml(x.name) + ' (' + tabCount(x, st.tab) + ')</option>'; }).join('');
+                listSel.value = st.list;
+                var opts = (st.list ? [['rank', 'List order']] : []).concat([['name', 'Name'], ['newest', 'Newest first'], ['oldest', 'Oldest first'], ['lists', 'On most lists']]);
+                if (st.tab === 'shows') opts.push(['episodes', 'Most episodes missing']);
+                if (!opts.some(function (o) { return o[0] === st.sort; })) st.sort = st.list ? 'rank' : 'name';
+                sortSel.innerHTML = opts.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('');
+                sortSel.value = st.sort;
+                seg.querySelectorAll('button').forEach(function (b) { b.classList.toggle('active', b.dataset.view === st.view); b.setAttribute('aria-pressed', b.dataset.view === st.view ? 'true' : 'false'); });
+            }
+            // The picked list: how much of it is missing, and the way back to all lists.
+            if (l && !onLists) {
+                var miss = l.movies + l.shows;
+                focusEl.innerHTML = '<i class="md-icon" style="opacity:0.6;">filter_list</i><strong>' + escapeHtml(l.name) + '</strong>' +
+                    '<span class="mt-focus-meta">' + (miss ? miss + ' of ' + plural(l.titles, 'title') + ' not in your library' : 'All ' + plural(l.titles, 'title') + ' are in your library') +
+                    (l.gaps ? ' · ' + l.gaps + (l.gaps === 1 ? ' show lacks' : ' shows lack') + ' episodes' : '') + '</span>' +
+                    '<button type="button" class="mt-focus-clear" title="Show the titles of every list"><i class="md-icon" style="font-size:1.1em;">close</i>All lists</button>';
+                focusEl.style.display = '';
+            } else focusEl.style.display = 'none';
+            noKeyEl.innerHTML = st.tab === 'shows' && data.HasData && !data.HasTmdbKey
+                ? '<div class="hsc-callout warning" style="margin-bottom:12px;"><i class="md-icon">warning</i><span>Add a TMDb key under <em>Settings › External list settings</em> to see which episodes are missing. Until then only shows that are not in your library are listed.</span></div>'
+                : '';
+
+            if (onLists) { drawLists(); return; }
+            shown = current();
+            drawn = 0;
+            itemsEl.innerHTML = '';
+            itemsEl.className = 'mt-items' + (shown.length && st.view === 'grid' ? ' mt-grid' : '');
+            if (!shown.length) {
+                var q = st.q.trim(), movieTab = st.tab !== 'shows';
+                itemsEl.innerHTML = !data.HasData ? '' : '<div class="mt-empty">' + (q ? 'No titles match the search.'
+                    : l ? (movieTab ? 'Every movie on ' + escapeHtml(l.name) + ' is in your library.' : 'No shows or episodes are missing from ' + escapeHtml(l.name) + '.')
+                    : (movieTab ? 'Every movie on your lists is in your library.' : 'No shows or episodes are missing.')) + '</div>';
+                return;
+            }
+            drawMore();
+        }
+
+        // ---- Lists sub-tab: one card per list ----
+        function drawLists() {
+            var q = st.q.trim().toLowerCase();
+            var arr = lists.filter(function (x) { return !q || x.name.toLowerCase().indexOf(q) >= 0; });
+            itemsEl.className = 'mt-items' + (arr.length ? ' mt-lists-grid' : '');
+            itemsEl.innerHTML = arr.length ? arr.map(function (x) {
+                var miss = x.movies + x.shows, have = Math.max(0, x.titles - miss);
+                var pct = x.titles ? Math.round(have * 100 / x.titles) : 0;
+                var meta = [];
+                if (x.movies) meta.push(plural(x.movies, 'movie'));
+                if (x.shows) meta.push(plural(x.shows, 'show'));
+                if (x.gaps) meta.push(x.gaps + (x.gaps === 1 ? ' show lacks' : ' shows lack') + ' episodes');
+                return '<button type="button" class="mt-list-card" data-list="' + escapeHtml(x.name) + '" title="' + escapeHtml(have + ' of ' + x.titles + ' in your library') + '">' +
+                    '<span class="mt-lc-name">' + escapeHtml(x.name) + '</span>' +
+                    '<span class="mt-lc-count">' + (miss ? '<strong>' + miss + '</strong> of ' + x.titles + ' missing' : 'All ' + x.titles + ' in your library') + '</span>' +
+                    '<span class="mt-lc-bar"><span style="width:' + pct + '%"></span></span>' +
+                    '<span class="mt-lc-meta">' + (meta.length ? escapeHtml(meta.join(' · ')) : '&nbsp;') + '</span>' +
+                    '</button>';
+            }).join('') : '<div class="mt-empty">' + (q ? 'No list matches the search.' : data.HasData ? 'No lists.' : '') + '</div>';
+        }
+
+        // ---- A title's popup (a click on a poster) ----
+        function closeDetail() {
+            if (!detail) return;
+            var d = detail;
+            detail = null;
+            document.removeEventListener('keydown', onDetailKey);
+            d.classList.remove('modal-visible');
+            setTimeout(function () { d.remove(); }, 300);
+        }
+        function onDetailKey(e) { if (e.key === 'Escape') closeDetail(); }
+        function openDetail(t) {
+            closeDetail();
+            var sub = [t.Year, t._show ? 'Show' : 'Movie', t._show ? (t.LibraryId ? 'in your library' : 'not in your library') : ''].filter(Boolean).join(' · ');
+            var seasons = t._show && t.Seasons && t.Seasons.length ? t.Seasons : null;
+            var count = t._show ? showCount(t, false) : '';
+            var o = document.createElement('div');
+            o.className = 'modal-backdrop';
+            o.innerHTML =
+                '<div class="modal-content stm-content mt-detail">' +
+                    '<div class="modal-header-bar stm-header">' +
+                        '<i class="md-icon modal-header-icon">' + (t._show ? 'tv' : 'movie') + '</i>' +
+                        '<div style="min-width:0;"><h2 class="modal-header-title">' + escapeHtml(t.Name) + '</h2><span class="stm-sub">' + escapeHtml(sub) + '</span></div>' +
+                        '<button type="button" class="stm-close" title="Close"><i class="md-icon">close</i></button>' +
+                    '</div>' +
+                    '<div class="mt-detail-top">' +
+                        posterHtml(t, 'mt-poster', false) + '</span>' +
+                        '<div class="mt-detail-info">' +
+                            (count ? '<div>' + escapeHtml(count) + '</div>' : '') +
+                            '<div class="hsc-eyebrow" style="margin:0;">' + (t.Places.length === 1 ? 'On the list' : 'On ' + t.Places.length + ' lists') + '</div>' +
+                            '<div class="mt-detail-places">' + t.Places.map(function (p) {
+                                return '<div>' + escapeHtml(p.List) + (p.Rank ? ' <span>#' + p.Rank + ' of ' + p.Of + '</span>' : '') + '</div>';
+                            }).join('') + '</div>' +
+                            '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' + linksHtml(t) +
+                                (t._show && t.LibraryId ? '<a class="mt-pill lib mt-nav" href="javascript:void(0)" data-navid="' + escapeHtml(t.LibraryId) + '" style="text-decoration:none;">Open in Emby</a>' : '') +
+                            '</div>' +
+                        '</div>' +
+                    '</div>' +
+                    (seasons ? '<div class="mt-detail-seasons mt-show" data-tmdb="' + escapeHtml(t.Tmdb || '') + '">' + seasons.map(seasonRow).join('') + '</div>' : '') +
+                '</div>';
+            document.body.appendChild(o);
+            detail = o;
+            requestAnimationFrame(function () { o.classList.add('modal-visible'); });
+            document.addEventListener('keydown', onDetailKey);
+            o.addEventListener('click', function (e) {
+                if (e.target === o || e.target.closest('.stm-close')) { closeDetail(); return; }
+                var nav = e.target.closest('.mt-nav');
+                if (nav) { openInEmby(nav.dataset.navid); return; }
+                toggle(e);
+            });
+            var p = o.querySelector('.mt-poster[data-pk]');
+            if (p) { p.dataset.watched = '1'; if (queue.indexOf(t) < 0) queue.push(t); flush(); }
+            // A show that is not in the library: its episodes are read at once.
+            var sh = o.querySelector('.mt-detail-seasons');
+            if (sh && sh.querySelector('.mt-later')) loadShowEpisodes(sh);
+            // Focus on Close once the key that opened the popup is done: at once, Enter's keypress
+            // would press Close too.
+            var close = o.querySelector('.stm-close');
+            if (close) setTimeout(function () { if (detail === o) close.focus(); }, 50);
+        }
+
+        // ---- Events (on the container: they go with it) ----
+        var searchTimer = null;
+        container.oninput = function (e) {
+            if (!e.target.classList.contains('mt-q')) return;
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(function () { st.q = qEl.value; draw(); }, 150);
+        };
+        container.onchange = function (e) {
+            if (e.target === listSel) {
+                st.list = listSel.value;
+                // A picked list opens in its own order; back to all lists keeps a sort chosen by hand.
+                if (st.list) st.sort = 'rank';
+                else if (!st.sortChosen || st.sort === 'rank') st.sort = 'name';
+                draw();
+            } else if (e.target === sortSel) {
+                st.sort = sortSel.value;
+                st.sortChosen = true;
+                draw();
+            }
+        };
+        container.onclick = function (e) {
+            var nav = e.target.closest('.mt-nav');
+            if (nav) { openInEmby(nav.dataset.navid); return; }
+            if (e.target.closest('.mt-links a')) return;
+            var vb = e.target.closest('.mt-seg button');
+            if (vb) {
+                st.view = vb.dataset.view;
+                try { localStorage.setItem('HomeScreenCompanion_MissingView', st.view); } catch (x) { }
+                draw();
+                return;
+            }
+            if (e.target.closest('.mt-focus-clear')) {
+                st.list = '';
+                if (!st.sortChosen || st.sort === 'rank') st.sort = 'name';
+                draw();
+                return;
+            }
+            var lc = e.target.closest('.mt-list-card');
+            if (lc) {
+                var x = listByName[lc.dataset.list];
+                if (!x) return;
+                st.list = x.name;
+                st.sort = 'rank';
+                st.q = '';
+                if (qEl) qEl.value = '';
+                showMissingSubTab(view, x.movies || !(x.shows + x.gaps) ? 'movies' : 'shows', true);
+                return;
+            }
+            var card = e.target.closest('.mt-card');
+            if (card) { var t = shown[+card.dataset.i]; if (t) openDetail(t); return; }
+            toggle(e);
+        };
+        container.onkeydown = function (e) {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            var card = e.target.closest && e.target.closest('.mt-card');
+            if (!card) return;
+            e.preventDefault();
+            var t = shown[+card.dataset.i];
+            if (t) openDetail(t);
+        };
+
+        container._mtSetTab = function (key) {
+            st.tab = key === 'shows' || key === 'lists' ? key : 'movies';
+            draw();
+        };
+        // Stops the watchers and closes the popup: before the tab is drawn again, and when Emby
+        // destroys the page (releaseView).
+        view._mtClosePopup = closeDetail;
+        container._mtStop = view._mtStop = function () {
+            if (posterIo) posterIo.disconnect();
+            if (moreIo) moreIo.disconnect();
+            queue = [];
+            clearTimeout(flushTimer); flushTimer = null;
+            clearTimeout(searchTimer);
+            closeDetail();
+            container._mtSetTab = null;
+        };
+
+        var activeMt = view.querySelector('#tabMissing .mt-sub-tab-btn.active');
+        showMissingSubTab(view, activeMt ? activeMt.dataset.mtTab : savedMissingSubTab(), false);
+        // Export open: the list is drawn now, so it is there when a list sub-tab is clicked.
+        if (activeMt && activeMt.dataset.mtTab === 'export') draw();
     }
 
     function loadTagManageTab(view) {
@@ -15147,6 +15519,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // to document.body go with it.
     function releaseView(view) {
         if (_activeView === view) _activeView = null;
+        // The Missing tab's watchers and its open title popup.
+        if (typeof view._mtStop === 'function') { try { view._mtStop(); } catch (e) { } }
         var overlays = view._bodyOverlays || {};
         Object.keys(overlays).forEach(function (id) { if (overlays[id] && !view.contains(overlays[id])) overlays[id].remove(); });
         // This page's own properties on the element (functions among them hold the cards).
@@ -15641,6 +16015,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             view._hscPaused = !!(e.detail && e.detail.newViewInfo === null);
             // Leaving the page closes the welcome tour (it lives on document.body).
             if (!view._hscPaused && _tour && _tour.view === view) endTour(true);
+            // And the Missing tab's title popup (also on document.body).
+            if (!view._hscPaused && typeof view._mtClosePopup === 'function') view._mtClosePopup();
         }, rootOpts);
 
         // ---- Unsaved changes survive leaving the page ----
@@ -16350,6 +16726,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkPrioritizeHighQuality').checked = !!config.PrioritizeHighQuality;
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
                 view.querySelector('#chkTopListOmitGenresAndStudios').checked = config.TopListOmitGenresAndStudios !== false;
+                view.querySelector('#chkTopListShowsOutOfFavorites').checked = config.TopListShowsOutOfFavorites !== false;
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;
