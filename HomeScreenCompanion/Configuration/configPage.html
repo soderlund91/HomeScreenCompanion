@@ -1654,6 +1654,66 @@
         .mt-ep-num { width: 3.2em; flex-shrink: 0; color: var(--theme-text-secondary); font-variant-numeric: tabular-nums; }
         .mt-ep-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .mt-ep-date { color: var(--theme-text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        /* Toolbar: search, list, sort, posters / list */
+        .mt-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+        .mt-search { position: relative; flex: 1 1 220px; max-width: 320px; }
+        .mt-search .md-icon { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-size: 1.1em; opacity: 0.55; pointer-events: none; }
+        .mt-search input, .mt-select { background: var(--hsc-tint-2); border: 1px solid var(--line-color); border-radius: 6px; color: inherit; font: inherit; font-size: 0.9em; height: 32px; box-sizing: border-box; }
+        .mt-search input { width: 100%; padding: 0 10px 0 30px; }
+        .mt-select { padding: 0 6px; cursor: pointer; max-width: 260px; }
+        .mt-select option { background: var(--theme-background-level2, #2a2a2a); color: var(--theme-text-primary, inherit); }
+        .mt-seg { display: inline-flex; padding: 2px; gap: 2px; margin-left: auto; background: var(--hsc-tint-1); border: 1px solid var(--line-color); border-radius: 8px; }
+        .mt-seg button { display: flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; border: none; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; opacity: 0.7; }
+        .mt-seg button:hover { opacity: 1; }
+        .mt-seg button .md-icon { font-size: 1.15em; }
+        .mt-seg button.active { opacity: 1; background: var(--hsc-seg-on-bg); box-shadow: inset 0 0 0 1px var(--hsc-hairline-strong), var(--hsc-seg-on-shadow); }
+        .mt-seg button.active .md-icon { color: var(--hsc-primary-text); }
+        .mt-focus { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 14px; background: var(--hsc-tint-1); border: 1px solid var(--line-color); border-radius: 6px; font-size: 0.9em; }
+        .mt-focus strong { font-weight: 600; }
+        .mt-focus .mt-focus-meta { color: var(--theme-text-secondary); }
+        .mt-focus button { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; background: transparent; border: none; color: var(--theme-text-secondary); cursor: pointer; font: inherit; font-size: 0.95em; padding: 2px 6px; border-radius: 6px; }
+        .mt-focus button:hover { color: var(--theme-text-primary); background: var(--hsc-tint-2); }
+        .mt-empty { color: var(--theme-text-secondary); padding: 24px 0; text-align: center; }
+        .mt-more { height: 1px; }
+        /* Poster grid */
+        .mt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 18px 14px; }
+        .mt-card { min-width: 0; cursor: pointer; border-radius: 8px; outline: none; }
+        .mt-card:focus-visible .mt-poster { box-shadow: 0 0 0 2px rgba(82,181,75,0.5); }
+        .mt-poster { position: relative; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: var(--hsc-tint-2); border: 1px solid var(--line-color); display: flex; align-items: center; justify-content: center; transition: border-color 0.15s; }
+        .mt-card:hover .mt-poster { border-color: var(--hsc-hairline-strong); }
+        .mt-poster > .md-icon, .mt-thumb > .md-icon { font-size: 2em; opacity: 0.3; }
+        .mt-poster img, .mt-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .mt-rank { position: absolute; top: 6px; left: 6px; min-width: 22px; padding: 1px 6px; box-sizing: border-box; text-align: center; border-radius: 4px; background: rgba(0,0,0,0.72); color: #fff; font-size: 0.75em; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .mt-poster .mt-pill { position: absolute; bottom: 6px; left: 6px; background: rgba(0,0,0,0.72); }
+        .mt-poster .mt-pill.lib { color: #7ec97e; }
+        .mt-poster .mt-pill.nolib { color: #e6c15a; }
+        .mt-card-title { margin-top: 7px; font-size: 0.88em; font-weight: 500; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mt-card-meta { font-size: 0.78em; color: var(--theme-text-secondary); line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* List view */
+        .mt-thumb { position: relative; width: 30px; height: 45px; flex-shrink: 0; border-radius: 4px; overflow: hidden; background: var(--hsc-tint-2); display: flex; align-items: center; justify-content: center; }
+        .mt-thumb > .md-icon { font-size: 1.1em; }
+        .mt-head .mt-rank { position: static; flex-shrink: 0; background: var(--hsc-tint-2); color: var(--theme-text-primary); }
+        .mt-row > .mt-head { padding: 6px 4px; }
+        /* Lists overview */
+        .mt-lists-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+        .mt-list-card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 12px 14px; background: var(--theme-background-level2, var(--hsc-tint-1)); border: 1px solid var(--line-color); border-radius: 8px; color: inherit; font: inherit; cursor: pointer; min-width: 0; transition: border-color 0.15s, background 0.15s; }
+        .mt-list-card:hover { border-color: var(--hsc-hairline-strong); background: var(--hsc-tint-2); }
+        .mt-lc-name { font-weight: 600; font-size: 0.95em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mt-lc-count { font-size: 0.85em; color: var(--theme-text-secondary); }
+        .mt-lc-count strong { color: var(--theme-text-primary); font-weight: 600; font-size: 1.15em; }
+        .mt-lc-bar { height: 4px; border-radius: 9999px; background: var(--hsc-tint-2); overflow: hidden; }
+        .mt-lc-bar > span { display: block; height: 100%; border-radius: 9999px; background: #52B54B; }
+        .mt-lc-meta { font-size: 0.78em; color: var(--theme-text-secondary); line-height: 1.4; }
+        /* Title popup */
+        .mt-detail { max-width: 640px; }
+        .mt-detail-top { display: flex; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--plugin-popup-border, var(--hsc-hairline)); }
+        .mt-detail-top .mt-poster { width: 110px; flex-shrink: 0; }
+        .mt-detail-info { min-width: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.9em; }
+        .mt-detail-info .mt-links a { font-size: 0.85em; color: var(--plugin-popup-muted, inherit); }
+        .mt-detail-places { display: flex; flex-direction: column; gap: 3px; }
+        .mt-detail-places span { color: var(--plugin-popup-muted, inherit); }
+        .mt-detail-seasons { overflow-y: auto; padding: 8px 20px 16px; flex: 1; min-height: 0; }
+        .mt-detail-seasons .mt-ep-num, .mt-detail-seasons .mt-ep-date, .mt-detail-seasons .mt-count { color: var(--plugin-popup-muted, inherit); }
         .hsc-no-ranked .ranked-only { display: none !important; }
 
         /* Settings level: Basic hides the power-user settings (.hsc-adv) that are not in use
@@ -2246,6 +2306,14 @@
                             <div class="fieldDescription">On by default. Leaves genres and studios off the shows in a show top-list, so they don't show up as extra shows with numbered posters under "More Like This" and on genre pages. Their details page then shows no genres or studio. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
                         </div>
 
+                        <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check-on" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkTopListShowsOutOfFavorites" checked />
+                                <span>Keep top-list shows out of Favorites<span class="hsc-adv-badge">Advanced</span></span>
+                            </label>
+                            <div class="fieldDescription">On by default. Gives the shows in a show top-list their own watched status, which the plugin keeps the same as the original show's, both ways. Without it, a favorite show or episode shows up under Favorites once for each top-list it is on. A favorite or rating set on a top-list show moves to the original. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Features</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -2336,6 +2404,7 @@
                 <div class="subtab-nav">
                     <button type="button" class="subtab-btn mt-sub-tab-btn" data-mt-tab="movies">Movies<span class="mt-tab-count" data-count="movies"></span></button>
                     <button type="button" class="subtab-btn mt-sub-tab-btn" data-mt-tab="shows">Shows &amp; episodes<span class="mt-tab-count" data-count="shows"></span></button>
+                    <button type="button" class="subtab-btn mt-sub-tab-btn" data-mt-tab="lists">Lists<span class="mt-tab-count" data-count="lists"></span></button>
                     <button type="button" class="subtab-btn mt-sub-tab-btn hsc-adv" data-adv="export" data-mt-tab="export">Export<span class="hsc-adv-badge">Advanced</span></button>
                     <button type="button" class="btnMtRefresh btnTcRefresh" title="Reload" style="margin-left:auto;align-self:center;background:transparent;color:var(--theme-text-secondary);border:1px solid var(--hsc-hairline-strong);border-radius:6px;padding:4px 8px;cursor:pointer;"><i class="md-icon" style="font-size:1em;vertical-align:middle;">refresh</i></button>
                 </div>
@@ -3421,7 +3490,7 @@
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em>, which is shown in <em>Advanced</em> (and in <em>Basic</em> while it is off). Tick one and click <strong>Save Settings</strong>.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em> and <em>Keep top-list shows out of Favorites</em>, which are shown in <em>Advanced</em> (and in <em>Basic</em> while they are off). Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bug_report</i>
                     <div><strong>Extended log</strong> <span style="opacity:0.6;">(Logging &amp; Troubleshooting)</span> — Shows source details, per-item changes, timings and error details in the log window. Turn it on when something isn't working as expected. The plugin's own log file (<em>Download logs</em>) always has these lines, also with it off.</div>
@@ -3445,6 +3514,7 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
                     <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
+                    <div><strong>Keep top-list shows out of Favorites</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. Without it, Emby keeps a top-list show and your show as one: a favorite show or episode shows up under Favorites once for each top-list it is on, as well as the original. With this on, each top-list show gets its own watched status. The plugin keeps it the same as the original's both ways: watching an episode from the top-list marks it watched in your show, and a resume point follows along. A favorite or rating set on a top-list show moves to the original, so the heart on the top-list show turns off again after a few seconds. While <em>Dry Run Mode</em> is on, nothing is carried over; the next run catches up. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">share</i>
@@ -3491,6 +3561,7 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">auto_delete</i>
                     <div><strong>Cleanup tab</strong> — Lists every tag, collection and playlist in Emby with its item count; the ones the plugin manages carry a <em>Managed by HSC Plugin</em> badge. Use <em>Remove</em> to clear out ones you no longer need; nothing changes until you confirm the summary with <em>Confirm &amp; Save</em>. Removing a <em>tag</em> takes that tag off every item that has it (films, shows, episodes, collections and so on) — the items themselves stay. Removing a <em>collection</em> deletes the collection itself from Emby, with its poster and background; the films and shows that were in it stay in your library. <em>Playlists</em> shows every user's playlists, with the user who owns each one (<em>+2</em> means it is also shared with two more users, hover to see who; <em>Public</em> means every user sees it); <em>Filter users</em> shows just some users' playlists, and the search also finds a playlist by its owner's name. A playlist marked <em>No owner</em> belongs to no user, for example because its owner was removed (users it was shared with still see it). Removing a playlist deletes it for its owner and everyone it is shared with; the items in it stay. If an active group still makes that tag, collection or playlist, the next sync puts it back — the summary offers to deactivate that group. Tick <em>Only managed by HSC</em> to show just the plugin's own; this choice is remembered in your browser.</div>
+                    <div><strong>Missing tab</strong> <span style="opacity:0.6;">(with <em>Show missing titles</em> in Features)</span> — The movies and shows on your External and AI lists that are not in your library, with their posters, and the episodes your shows lack. Click a poster for the lists the title is on and its place on each, links to IMDb and TMDb, and for a show its seasons and episodes. Pick one list in <em>All lists</em> to see only what is missing from it, in the list's own order (#1, #2 …); <em>Sort</em> also orders by name, year, the titles on the most lists, or the shows that lack the most episodes. The two buttons on the right switch between posters and a compact list; that choice is remembered in your browser. <em>Lists</em> shows a card per list with how much of it is in your library: click one to see what is missing from it. The tab compares the lists with your library each time it opens, so a title you add is gone at once; the lists themselves are read on each sync.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">close</i>

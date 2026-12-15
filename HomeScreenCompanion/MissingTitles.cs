@@ -362,6 +362,15 @@ namespace HomeScreenCompanion
             public string? ExportError { get; set; }
             public List<MissingMovie> Movies { get; set; } = new List<MissingMovie>();
             public List<MissingShow> Shows { get; set; } = new List<MissingShow>();
+            // Every list (by source name) and how many titles it holds, missing or not: the tab's
+            // list picker and its Lists overview ("3 of 10 missing").
+            public List<ListSummary> Lists { get; set; } = new List<ListSummary>();
+        }
+
+        public sealed class ListSummary
+        {
+            public string Name { get; set; } = "";
+            public int Titles { get; set; }   // titles on the list, each once (several URLs of one source together)
         }
 
         public sealed class MissingMovie
@@ -463,13 +472,16 @@ namespace HomeScreenCompanion
 
             // Merge the lists: one title per IMDb id (else TMDb id, else name + year).
             var titles = new Dictionary<string, Title>(StringComparer.OrdinalIgnoreCase);
+            var perList = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (var src in sources)
             {
                 int of = Math.Max(src.Items.Count, src.Items.Max(i => i.Rank) ?? 0);
+                if (!perList.TryGetValue(src.Name, out var onList)) perList[src.Name] = onList = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var i in src.Items)
                 {
                     var imdb = (i.Imdb ?? "").Trim();
                     var k = imdb.Length > 0 ? "imdb:" + imdb : !string.IsNullOrEmpty(i.Tmdb) ? "tmdb:" + (i.Type ?? "") + i.Tmdb : "name:" + NormTitle(i.Name) + "|" + i.Year;
+                    onList.Add(k);
                     if (!titles.TryGetValue(k, out var t))
                         titles[k] = t = new Title { Name = i.Name.Trim(), Year = i.Year, Imdb = imdb };
                     t.Year ??= i.Year;
@@ -482,6 +494,8 @@ namespace HomeScreenCompanion
                     else if (i.Rank != null && (place.Rank == null || i.Rank < place.Rank)) { place.Rank = i.Rank; place.Of = of; }
                 }
             }
+            result.Lists = perList.Select(p => new ListSummary { Name = p.Key, Titles = p.Value.Count })
+                .OrderBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             foreach (var t in titles.Values)
                 if (t.Imdb.Length > 0 && lookups.TryGetValue(t.Imdb, out var l))
                 {
