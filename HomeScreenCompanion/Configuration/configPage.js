@@ -10068,7 +10068,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         // The poster: a show in the library has its own; another title's comes from MissingPosters.
         // An element that still needs one carries data-pk and is watched until it is near the screen.
         function posterHtml(t, cls, small) {
-            var url = t._show && t.LibraryId
+            // A show in the library uses its own poster; without one it is looked up as for titles
+            // outside the library (Emby answers its image URL with an error then).
+            var url = t._show && t.LibraryId && t.LibraryPoster
                 ? window.ApiClient.getImageUrl(t.LibraryId, { type: 'Primary', maxHeight: small ? 90 : 330 })
                 : _mtPosters[t._pk];
             if (url && small) url = url.replace('/t/p/w185/', '/t/p/w92/');
@@ -16018,6 +16020,38 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             // And the Missing tab's title popup (also on document.body).
             if (!view._hscPaused && typeof view._mtClosePopup === 'function') view._mtClosePopup();
         }, rootOpts);
+
+        // ---- Esc in a popup closes the popup, and nothing else ----
+        // Emby turns the Esc key's keyup into "back" (its keyboard module listens on window), which
+        // left the settings page under an open popup. Emby acts on a keyup only when it comes from
+        // the element the keydown came from, so with a popup open the focus moves as Esc goes down
+        // (the popups close on keydown): the keyup then comes from another element and Emby lets it
+        // be. The keyup must still reach Emby: it clears Emby's key state, and without that Emby
+        // ignores every later key (keyDownTarget in Emby's keyboard.js).
+        function hscPopupOpen() {
+            if (_tour || document.querySelector('.modal-backdrop.modal-visible')) return true;
+            // Popups built with inline styles (confirm and delete dialogs) sit on document.body.
+            for (var el = document.body.lastElementChild; el; el = el.previousElementSibling) {
+                var s = el.style;
+                if (s && s.position === 'fixed' && (+s.zIndex || 0) >= 9999 && el.getClientRects().length) return true;
+            }
+            return false;
+        }
+        window.addEventListener('keydown', function (e) {
+            if ((e.key !== 'Escape' && e.key !== 'Esc') || e.repeat) return;
+            if (view !== _activeView || view.classList.contains('hide') || !hscPopupOpen()) return;
+            var sink = view.querySelector('.hsc-esc-sink');
+            if (!sink) {
+                sink = document.createElement('span');
+                sink.className = 'hsc-esc-sink';
+                sink.tabIndex = -1;
+                sink.setAttribute('aria-hidden', 'true');
+                sink.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;outline:none;';
+                view.appendChild(sink);
+            }
+            if (e.target === sink) sink.blur();
+            else sink.focus({ preventScroll: true });
+        }, lifeSignal ? { capture: true, signal: lifeSignal } : true);
 
         // ---- Unsaved changes survive leaving the page ----
         // Emby either re-shows this copy (Back) or builds a brand-new copy (sidebar/hash), and
