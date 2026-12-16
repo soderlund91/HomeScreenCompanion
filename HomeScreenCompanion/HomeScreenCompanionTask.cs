@@ -931,7 +931,8 @@ namespace HomeScreenCompanion
                                     Recursive = true,
                                     IsVirtualItem = false
                                 };
-                                itemsToScan = _libraryManager.GetItemList(episodeQuery).ToList();
+                                // Never a top-list copy's episodes (rule 2), as matchableItems.
+                                itemsToScan = _libraryManager.GetItemList(episodeQuery).Where(TopListCollectionMirror.IsOriginal).ToList();
                             }
                             else
                             {
@@ -2837,7 +2838,8 @@ namespace HomeScreenCompanion
                     if (TagConfigTargetsEpisodes(tagConfig))
                     {
                         var _epQuery = new InternalItemsQuery { IncludeItemTypes = new[] { "Episode" }, Recursive = true, IsVirtualItem = false };
-                        _itemsToScan = _libraryManager.GetItemList(_epQuery).ToList();
+                        // Never a top-list copy's episodes (rule 2), as matchableItems.
+                        _itemsToScan = _libraryManager.GetItemList(_epQuery).Where(TopListCollectionMirror.IsOriginal).ToList();
                     }
                     else
                     {
@@ -3301,6 +3303,7 @@ namespace HomeScreenCompanion
                         foreach (var ep in _libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Episode" }, Recursive = true, IsVirtualItem = false }))
                         {
                             if (ep.LocationType != LocationType.FileSystem) continue;
+                            if (!TopListCollectionMirror.IsOriginal(ep)) continue;   // a copy's episode: never tagged (rule 2)
                             if (ItemMatchesMediaInfo(ep, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, null, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache))
                             {
                                 matchedEpisodeIds.Add(ep.Id);
@@ -3357,6 +3360,7 @@ namespace HomeScreenCompanion
                     {
                         var matchingEpisodes = _libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Episode" }, Recursive = true, IsVirtualItem = false })
                             .Where(ep => ep.LocationType == LocationType.FileSystem
+                                      && TopListCollectionMirror.IsOriginal(ep)   // a copy's season: never tagged (rule 2)
                                       && ItemMatchesMediaInfo(ep, tagConfig, debug, seriesEpisodeCache, personCache, userDataCache, null, preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache))
                             .ToList();
                         foreach (var season in ResolveParentSeasons(matchingEpisodes))

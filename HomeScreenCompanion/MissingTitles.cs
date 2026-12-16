@@ -401,6 +401,7 @@ namespace HomeScreenCompanion
             public List<string> Lists { get; set; } = new List<string>();
             public List<ListPlace> Places { get; set; } = new List<ListPlace>();
             public string LibraryId { get; set; } = "";   // the show in the library; "" = not in it
+            public bool LibraryPoster { get; set; }        // that show has a poster in Emby (else the page looks one up)
             public bool EpisodesKnown { get; set; }        // TMDb's episodes are cached for it
             public int AiredEpisodes { get; set; }
             public int MissingEpisodes { get; set; }
@@ -576,7 +577,8 @@ namespace HomeScreenCompanion
                 var show = new MissingShow
                 {
                     Name = t.Name, Year = t.Year, Imdb = t.Imdb, Tmdb = t.Tmdb, Lists = t.Lists, Places = t.Places.ToList(),
-                    LibraryId = local.Count > 0 ? local[0].Id.ToString("N") : ""
+                    LibraryId = local.Count > 0 ? local[0].Id.ToString("N") : "",
+                    LibraryPoster = local.Count > 0 && local[0].HasImage(ImageType.Primary)
                 };
                 if (local.Count > 0 && t.Year == null) show.Year = local[0].ProductionYear;
                 show.Tvdb = local.Select(s => s.GetProviderId("Tvdb")).FirstOrDefault(id => !string.IsNullOrEmpty(id)) ?? "";
