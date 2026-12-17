@@ -82,6 +82,28 @@ namespace HomeScreenCompanion
             return r == null ? null : Find(r, PreferredLibraries(source));
         }
 
+        // A hand-picked or pinned title with its other versions (Emby's merged versions,
+        // Video.GetAlternateVersionIds), item first: the film is picked, so every version gets the tag,
+        // as on an External list (owner 2026-12-17). Only originals of the same type, never HSC's copies
+        // (they are linked as versions too). Shows have no versions.
+        internal static List<BaseItem> WithVersions(BaseItem item)
+        {
+            var all = new List<BaseItem> { item };
+            var lm = _libraryManager;
+            if (lm == null || !(item is MediaBrowser.Controller.Entities.Movies.Movie) || !(item is Video video)) return all;
+            try
+            {
+                foreach (var id in video.GetAlternateVersionIds())
+                {
+                    if (id == item.InternalId) continue;
+                    var other = lm.GetItemById(id);
+                    if (other != null && other.GetType() == item.GetType() && IsOriginal(other) && all.All(a => a.InternalId != other.InternalId)) all.Add(other);
+                }
+            }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            return all;
+        }
+
         // The libraries chosen for the source's top-list (TopListLibraryIds, the only library choice a
         // source has); null when it makes no top-list or takes all libraries.
         internal static TopListLibraries? PreferredLibraries(TagConfig? source)

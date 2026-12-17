@@ -2790,6 +2790,7 @@
                     <div><strong>Manual List</strong> — your own list, picked and ordered by hand.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li>Type in <em>Add a movie or show</em> to search your library and click a title to add it. <strong>▲ ▼</strong> move it, <strong>✕</strong> removes it.</li>
+                            <li>A film whose versions Emby has merged (4K, 1080p …) shows once in the search, and all its versions get the tag. A film that shows more than once is not merged: its library and resolution are shown next to it, so you can pick the one you want. The same goes for <em>Pinned titles</em>.</li>
                             <li>The order is kept: a top-list made from the tag and a playlist follow it. An Emby collection still shows Emby's own sort order (see <em>Keep the list order</em> under Tags &amp; Collections).</li>
                             <li>When Emby makes a title a new item (a replaced file or a moved folder), the next sync finds it again by its IMDb, TMDb or TVDb id. Titles that are nowhere in the library any more are skipped and stay in the list as <em>Not found</em>. Copy/paste matches the titles on another server by IMDb/TMDb/TVDb id.</li>
                             <li><em>Preview</em> lists the titles that would get the tag, in your order.</li>
@@ -2812,7 +2813,7 @@
                     <i class="md-icon help-feat-icon">shuffle</i>
                     <div><strong>Pinned titles and Random pick</strong> — in the <em>Title selection</em> panel at the bottom of the Source tab, on every source type that tags titles (not <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em> or <em>Your Next Watch</em>).
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li><em>Pinned titles</em> (Advanced): search and add any movie or show in your library. They always get the source's tag, collection and playlist, even when the source itself does not have them. The source's filters and blacklist do not take them out.</li>
+                            <li><em>Pinned titles</em> (Advanced): search and add any movie or show in your library. They always get the source's tag, collection and playlist, even when the source itself does not have them. The source's filters and blacklist do not take them out. A film's merged versions are one title in the search and all get the tag.</li>
                             <li>A pinned title stays pinned when Emby makes it a new item (a replaced file or a moved folder): the next sync finds it again by its IMDb, TMDb or TVDb id, always the library's own item, never one of HSC's copies. A title that is nowhere in the library stays in the list as <em>Not found</em>.</li>
                             <li>Pinned titles come first where the source's order is used: the playlist, a top-list made from the source and a collection with <em>Keep the list order</em>. A home row and other collections keep the sort order set in Emby; the pinned titles are always in them, but not moved to the front. Their sort titles are never changed.</li>
                             <li><em>Max items</em> is the total, pinned titles included. With 1 pinned title and Max 8, the source adds 7 of its own titles.</li>

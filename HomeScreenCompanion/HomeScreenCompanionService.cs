@@ -673,6 +673,10 @@ namespace HomeScreenCompanion
         public string Name { get; set; } = "";
         public int? ProductionYear { get; set; }
         public string Type { get; set; } = "";
+        public List<string> VersionIds { get; set; } = new List<string>();   // the hit and its merged versions
+        // Only on a title that shows more than once (not merged), so the hits can be told apart.
+        public string Library { get; set; } = "";
+        public string Resolution { get; set; } = "";
     }
     public class SearchTitlesResponse
     {
@@ -3115,6 +3119,9 @@ public class HomeScreenCompanionService : IService
         }
 
         // Copies are dropped before the limit, page by page in Emby's search order, so 20 real titles still show.
+        // A film's merged versions are one hit (owner 2026-12-17): the source tags them all
+        // (TitleRefs.WithVersions). A title that still shows more than once (not merged: another library
+        // or file) gets its libraries and resolutions, so the hits can be told apart.
         public object Get(SearchTitlesRequest request)
         {
             const int Wanted = 20, Page = 50;
@@ -3123,7 +3130,9 @@ public class HomeScreenCompanionService : IService
             if (term.Length == 0) return response;
             try
             {
-                for (int start = 0; response.Items.Count < Wanted; start += Page)
+                var hits = new List<List<BaseItem>>();   // each hit: the item Emby found first, then its versions
+                var seen = new HashSet<long>();
+                for (int start = 0; hits.Count < Wanted; start += Page)
                 {
                     var page = _libraryManager.GetItemList(new InternalItemsQuery
                     {
@@ -3133,19 +3142,85 @@ public class HomeScreenCompanionService : IService
                         StartIndex = start,
                         Limit = Page
                     });
-                    foreach (var i in page.Where(TopListCollectionMirror.IsOriginal).Take(Wanted - response.Items.Count))
-                        response.Items.Add(new SearchTitleItem
-                        {
-                            Id = i.InternalId.ToString(),
-                            Name = i.Name ?? "",
-                            ProductionYear = i.ProductionYear,
-                            Type = i.GetType().Name
-                        });
+                    foreach (var i in page.Where(TopListCollectionMirror.IsOriginal))
+                    {
+                        if (hits.Count >= Wanted) break;
+                        if (seen.Contains(i.InternalId)) continue;
+                        var versions = TitleRefs.WithVersions(i);
+                        foreach (var v in versions) seen.Add(v.InternalId);
+                        hits.Add(versions);
+                    }
                     if (page.Length < Page) break;
+                }
+
+                string Key(BaseItem i) => i.GetType().Name + "|" + (i.Name ?? "").Trim().ToLowerInvariant() + "|" + i.ProductionYear;
+                var twice = new HashSet<string>(hits.GroupBy(h => Key(h[0])).Where(g => g.Count() > 1).Select(g => g.Key));
+                foreach (var h in hits)
+                {
+                    var i = h[0];
+                    var hit = new SearchTitleItem
+                    {
+                        Id = i.InternalId.ToString(),
+                        Name = i.Name ?? "",
+                        ProductionYear = i.ProductionYear,
+                        Type = i.GetType().Name,
+                        VersionIds = h.Select(v => v.InternalId.ToString()).ToList()
+                    };
+                    if (twice.Contains(Key(i)))
+                    {
+                        hit.Library = string.Join(", ", h.SelectMany(LibraryNames).Distinct(StringComparer.OrdinalIgnoreCase));
+                        hit.Resolution = string.Join(", ", h.Select(ResolutionWord).Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                        // Not probed (a .strm file, a new file): the file name tells them apart instead.
+                        if (hit.Resolution.Length == 0)
+                            hit.Resolution = string.Join(", ", h.Select(v => SafeFileName(v.Path)).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                    }
+                    response.Items.Add(hit);
                 }
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return response;
+        }
+
+        private static string SafeFileName(string? path)
+        {
+            try { return string.IsNullOrEmpty(path) ? "" : System.IO.Path.GetFileNameWithoutExtension(path) ?? ""; }
+            catch { return ""; }
+        }
+
+        private IEnumerable<string> LibraryNames(BaseItem item)
+        {
+            try { return _libraryManager.GetCollectionFolders(item).Select(f => f.Name ?? "").Where(n => n.Length > 0).ToList(); }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return Enumerable.Empty<string>(); }
+        }
+
+        // The resolution Emby shows for a file ("4K", "1080p"): the first word of the main video
+        // stream's DisplayTitle (the default stream, else the first), as ExtractMediaInfo reads it.
+        private static string ResolutionWord(BaseItem item)
+        {
+            string label = "";
+            bool fromDefault = false;
+            try
+            {
+                dynamic d = item;
+                System.Collections.IEnumerable? streams = null;
+                try { streams = d.GetMediaStreams(); } catch { }
+                if (streams == null) return "";
+                foreach (dynamic s in streams)
+                {
+                    try
+                    {
+                        if (!string.Equals(s.Type?.ToString() ?? "", "Video", StringComparison.OrdinalIgnoreCase)) continue;
+                        bool isDefault = false;
+                        try { isDefault = (bool)s.IsDefault; } catch { }
+                        if (label.Length == 0 || (isDefault && !fromDefault)) { label = s.DisplayTitle?.ToString() ?? ""; fromDefault = isDefault; }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            label = label.Trim();
+            int space = label.IndexOf(' ');
+            return space < 0 ? label : label.Substring(0, space);
         }
 
         public object Get(ResolveTitlesRequest request)

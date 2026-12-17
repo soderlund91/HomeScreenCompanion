@@ -6858,11 +6858,14 @@ namespace HomeScreenCompanion
         }
 
         // A "Manual" source: the hand-picked movies and shows, in list order. Items that were
-        // deleted from the library are skipped with a warning.
+        // deleted from the library are skipped with a warning. A film comes with all its merged
+        // versions (TitleRefs.WithVersions, owner 2026-12-17), each judged by the filters like an
+        // External list's; limit counts titles (picks that added something).
         private List<BaseItem> ManualItems(TagConfig tagConfig, HashSet<string> blacklist, int limit, GroupRunStats gs, Func<BaseItem, bool>? passesFilters = null)
         {
             var result = new List<BaseItem>();
-            int gone = 0;
+            var have = new HashSet<long>();   // by id: Emby returns other objects for the same item
+            int gone = 0, titles = 0;
             foreach (var id in tagConfig.ManualItemIds ?? new List<string>())
             {
                 // By its id, else by what it is (TitleRefs): Emby may have made it a new item.
@@ -6874,11 +6877,17 @@ namespace HomeScreenCompanion
                     if (raw == null || !IsTaggableTopLevelItem(raw)) gone++;
                     continue;
                 }
-                var imdb = item.GetProviderId("Imdb");
-                if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
-                if (passesFilters != null && !passesFilters(item)) continue;
-                if (!result.Contains(item)) result.Add(item);
-                if (result.Count >= limit) break;
+                bool added = false;
+                foreach (var v in TitleRefs.WithVersions(item))
+                {
+                    var imdb = v.GetProviderId("Imdb");
+                    if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
+                    if (have.Contains(v.InternalId) || (passesFilters != null && !passesFilters(v))) continue;
+                    have.Add(v.InternalId);
+                    result.Add(v);
+                    added = true;
+                }
+                if (added && ++titles >= limit) break;
             }
             if (gone > 0) gs.Warnings.Add($"{gone} hand-picked item(s) are no longer in the library");
             return result;
@@ -6906,16 +6915,20 @@ namespace HomeScreenCompanion
         }
 
         // A source's pinned titles (see RandomPick): its PinnedItemIds, any movie or show in the
-        // library (the source's filters and blacklist do not apply to them).
+        // library (the source's filters and blacklist do not apply to them). A film comes with all
+        // its merged versions (TitleRefs.WithVersions); they take one place in Max together.
         private List<BaseItem> PinnedFor(TagConfig tc)
         {
             var pinned = new List<BaseItem>();
             if (!RandomPick.Applies(tc)) return pinned;
+            var have = new HashSet<long>();   // by id: Emby returns other objects for the same item
             foreach (var id in tc.PinnedItemIds ?? new List<string>())
             {
                 // By its id, else by what it is (TitleRefs): Emby may have made it a new item.
                 var item = TitleRefs.Resolve(id, tc.PinnedItemRefs, tc);
-                if (item != null && !pinned.Contains(item)) pinned.Add(item);
+                if (item == null) continue;
+                foreach (var v in TitleRefs.WithVersions(item))
+                    if (have.Add(v.InternalId)) pinned.Add(v);
             }
             return pinned;
         }
@@ -6979,7 +6992,7 @@ namespace HomeScreenCompanion
             var rows = _preview != null ? _preview.Group
                 : (config.Tags ?? new List<TagConfig>()).Where(t => string.Equals(GroupKey(t), GroupKey(tc), StringComparison.OrdinalIgnoreCase)).ToList();
             var pinned = noPinned ? new List<BaseItem>() : PinnedFor(tc);
-            int share = RandomPick.PinnedShare(rows, tc, pinned.Count);
+            int share = RandomPick.PinnedShare(rows, tc, pinned);
             bool addPinned = rows.Count == 0 || !rows.Contains(tc) || ReferenceEquals(rows[0], tc);
             var r = RandomPick.Apply(tc, config, pool, pinned, share, addPinned, RunGate.ScheduleNow);
             if (record && r.Random && _preview == null)

@@ -3235,10 +3235,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 var have = {};
                 items.forEach(function (m) { have[m.Id] = true; if (m.CurrentId) have[m.CurrentId] = true; });
                 results.innerHTML = hits.map(function (i) {
-                    var added = have[i.Id];
-                    return '<div class="manualSearchHit" data-id="' + esc(i.Id) + '" data-name="' + esc(i.Name) + '" data-year="' + esc(i.ProductionYear || '') + '" data-type="' + esc(i.Type) + '"' +
+                    // A film's merged versions are one hit (the source tags them all): added when any of them is.
+                    var versions = i.VersionIds && i.VersionIds.length ? i.VersionIds : [i.Id];
+                    var added = versions.some(function (id) { return have[id]; });
+                    // Only a title that shows more than once (not merged) has these, to tell the hits apart.
+                    var where = [i.Library, i.Resolution].filter(function (s) { return !!s; }).join(' · ');
+                    return '<div class="manualSearchHit" data-id="' + esc(i.Id) + '" data-versions="' + esc(versions.join(',')) + '" data-name="' + esc(i.Name) + '" data-year="' + esc(i.ProductionYear || '') + '" data-type="' + esc(i.Type) + '"' +
                         ' style="display:flex;gap:8px;padding:7px 12px;cursor:pointer;font-size:0.9em;border-bottom:1px solid rgba(128,128,128,0.12);' + (added ? 'opacity:0.42;pointer-events:none;' : '') + '">' +
                         '<span style="flex:1;">' + esc(i.Name) + (i.ProductionYear ? ' (' + i.ProductionYear + ')' : '') + (added ? ' <span style="font-size:0.8em;">(already added)</span>' : '') + '</span>' +
+                        (where ? '<span style="font-size:0.8em;opacity:0.6;">' + esc(where) + '</span>' : '') +
                         '<span style="font-size:0.8em;opacity:0.6;">' + kind(i.Type) + '</span></div>';
                 }).join('');
                 results.style.display = 'block';
@@ -3257,7 +3262,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var hit = e.target.closest('.manualSearchHit');
             if (!hit) return;
             e.preventDefault();
-            if (items.some(function (m) { return m.Id === hit.dataset.id || m.CurrentId === hit.dataset.id; })) return;
+            var versions = (hit.dataset.versions || hit.dataset.id).split(',');
+            if (items.some(function (m) { return versions.indexOf(m.Id) >= 0 || (m.CurrentId && versions.indexOf(m.CurrentId) >= 0); })) return;
             items.push({ Id: hit.dataset.id, Name: hit.dataset.name, Year: hit.dataset.year ? parseInt(hit.dataset.year, 10) : null, Type: hit.dataset.type });
             input.value = '';
             results.style.display = 'none';
