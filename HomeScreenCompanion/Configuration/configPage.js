@@ -6711,6 +6711,151 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         if (boxes.length) boxes[boxes.length - 1].dispatchEvent(new Event('change', { bubbles: true }));
     }
 
+    // ---- User groups (Settings > User groups, owner 2026-12-21) ----
+    // Saved sets of users (Family, Kids …). Every list of user checkboxes gets a row "Add group:"
+    // under Select only: a click ticks the group's users and leaves the other ticks alone, so groups
+    // add up; when all of them are ticked already the link is marked and a click unticks them.
+    // Only a shortcut: nothing remembers the group, so changing it later changes no source.
+    // _userGroups is the list as Settings shows it now, saved or not.
+    var _userGroups = [];
+
+    function userGroupLinksHtml() {
+        return '<div class="hsc-user-group-links" style="display:none;"></div>';
+    }
+
+    // Draws one "Add group:" row from _userGroups and the ticks in its list. A group with none of
+    // its users in this list (or only locked ones) is shown dimmed and does nothing.
+    function renderUserGroupLinks(el) {
+        if (!el || !el._ugBoxes) return;
+        if (!_userGroups.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+        var boxes = el._ugBoxes();
+        var names = {};
+        (_hseUsersCache || []).forEach(function (u) { names[String(u.Id).toLowerCase()] = u.Name; });
+        el.innerHTML = '<span style="opacity:0.6;">Add group:</span>' + _userGroups.map(function (g) {
+            var ids = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
+            var mine = boxes.filter(function (b) { return !b.disabled && ids.indexOf(String(b.value).toLowerCase()) >= 0; });
+            var on = mine.length > 0 && mine.every(function (b) { return b.checked; });
+            var who = mine.map(function (b) { return names[String(b.value).toLowerCase()] || b.dataset.name || ''; }).filter(Boolean).join(', ');
+            var title = !mine.length ? 'None of this group\'s users can be picked here'
+                : on ? 'All ticked: click to untick ' + who : 'Tick ' + who;
+            return '<a href="#" class="hsc-user-group-link' + (on ? ' on' : '') + (mine.length ? '' : ' empty') + '" data-ids="' + escapeHtml(ids.join(',')) +
+                '" title="' + escapeHtml(title) + '">' + (on ? '<i class="md-icon">check</i>' : '') + escapeHtml(g.Name || '') + '</a>';
+        }).join('');
+        el.style.display = 'flex';
+    }
+
+    // Wires an "Add group:" row (el) to its list: boxes() gives the list's user checkboxes, without
+    // Select all; listEl is where their change events bubble to. One change event after a click, as
+    // applyUserQuickSelect does, so the list's own listeners (and checkFormState) run once.
+    function wireUserGroupLinks(el, boxes, listEl) {
+        if (!el) return;
+        el._ugBoxes = boxes;
+        el.addEventListener('click', function (e) {
+            var link = e.target.closest('.hsc-user-group-link');
+            if (!link) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var ids = (link.dataset.ids || '').split(',');
+            var mine = boxes().filter(function (b) { return !b.disabled && ids.indexOf(String(b.value).toLowerCase()) >= 0; });
+            if (!mine.length) return;
+            var tick = !mine.every(function (b) { return b.checked; });
+            var flipped = mine.filter(function (b) { return b.checked !== tick; });
+            flipped.forEach(function (b) { b.checked = tick; });
+            if (flipped.length) flipped[flipped.length - 1].dispatchEvent(new Event('change', { bubbles: true }));
+            renderUserGroupLinks(el);
+        });
+        if (listEl) listEl.addEventListener('change', function () { renderUserGroupLinks(el); });
+        renderUserGroupLinks(el);
+    }
+
+    // After the groups changed in Settings: every user list on the page (and in open dialogs).
+    function refreshAllUserGroupLinks() {
+        document.querySelectorAll('.hsc-user-group-links').forEach(renderUserGroupLinks);
+    }
+
+    // Settings > User groups: one card per group (name, its users in columns, Delete). Drawn when the
+    // users are in; until then readUserGroups gives the groups it was drawn from. Ids of users that
+    // are no longer in Emby stay on the card unseen (so loading the page changes nothing) and are
+    // left out when the page saves.
+    function userGroupCardHtml(g, users) {
+        var ids = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
+        var known = {};
+        var boxes = (users || []).map(function (u) {
+            var id = String(u.Id).toLowerCase();
+            known[id] = true;
+            return '<div class="checkboxContainer"><label><input type="checkbox" is="emby-checkbox" class="chkUserGroupUser" value="' + escapeHtml(u.Id) + '"' +
+                (ids.indexOf(id) >= 0 ? ' checked' : '') + ' /><span>' + escapeHtml(u.Name) + userRatingChipHtml(u) + '</span></label></div>';
+        }).join('');
+        var gone = ids.filter(function (id) { return !known[id]; });
+        return '<div class="hsc-user-group" data-gone="' + escapeHtml(gone.join(',')) + '">' +
+            '<div class="inputContainer"><input is="emby-input" type="text" class="txtUserGroupName" label="Group name" placeholder="Family" value="' + escapeHtml(g.Name || '') + '" /></div>' +
+            '<div class="hsc-ug-users">' + (boxes || '<em style="opacity:0.5">No users found</em>') + '</div>' +
+            '<div class="hsc-ug-foot"><span class="hsc-ug-count"></span>' +
+            '<button type="button" is="emby-button" class="raised hsc-btn-danger btnRemoveUserGroup"><i class="md-icon" style="font-size:1em; margin-right:4px;">delete</i><span>Delete</span></button></div>' +
+            '</div>';
+    }
+
+    function normalizeUserGroups(list) {
+        return (list || []).filter(function (g) { return g; }).map(function (g) {
+            return { Name: g.Name || '', UserIds: (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); }).sort() };
+        });
+    }
+
+    // forComparison keeps the name as typed and the ids of users no longer in Emby, so a page that
+    // was only loaded is never "changed"; a save trims the name and drops those ids.
+    function readUserGroups(view, forComparison) {
+        var box = view.querySelector('#userGroupList');
+        if (!box) return [];
+        if (!box.dataset.loaded) return normalizeUserGroups(box._ugDrawnFrom);
+        return Array.from(box.querySelectorAll('.hsc-user-group')).map(function (card) {
+            var name = (card.querySelector('.txtUserGroupName') || {}).value || '';
+            var ids = Array.from(card.querySelectorAll('.chkUserGroupUser:checked')).map(function (c) { return String(c.value).toLowerCase(); });
+            if (forComparison) ids = ids.concat((card.dataset.gone || '').split(',').filter(Boolean));
+            return { Name: forComparison ? name : name.trim(), UserIds: ids.sort() };
+        });
+    }
+
+    function updateUserGroupCounts(view) {
+        view.querySelectorAll('#userGroupList .hsc-user-group').forEach(function (card) {
+            var n = card.querySelectorAll('.chkUserGroupUser:checked').length;
+            var c = card.querySelector('.hsc-ug-count');
+            if (c) c.textContent = n === 1 ? '1 user' : n + ' users';
+        });
+    }
+
+    // The groups the user lists use: the cards as they are now (named groups only), in their order.
+    function userGroupsChanged(view) {
+        _userGroups = readUserGroups(view, true).filter(function (g) { return g.Name.trim(); })
+            .map(function (g) { return { Name: g.Name.trim(), UserIds: g.UserIds }; });
+        updateUserGroupCounts(view);
+        refreshAllUserGroupLinks();
+    }
+
+    function renderUserGroups(view, groups) {
+        var box = view.querySelector('#userGroupList');
+        if (!box) return;
+        var token = {};
+        box._ugToken = token;
+        box._ugDrawnFrom = normalizeUserGroups(groups);
+        box.dataset.loaded = '';
+        box.innerHTML = '';
+        _userGroups = box._ugDrawnFrom.filter(function (g) { return g.Name.trim(); });
+        getHseUsers().catch(function () { return null; }).then(function (users) {
+            if (box._ugToken !== token || !users) return; // drawn again meanwhile, or no users: keep the saved groups
+            box._ugUsers = users;
+            box.innerHTML = box._ugDrawnFrom.map(function (g) { return userGroupCardHtml(g, users); }).join('');
+            box.dataset.loaded = '1';
+            userGroupsChanged(view);
+        });
+    }
+
+    // Save stops for a group without a name: it could not be shown in the user lists.
+    function userGroupsWithoutName(view) {
+        return Array.from(view.querySelectorAll('#userGroupList .hsc-user-group')).filter(function (card) {
+            return !((card.querySelector('.txtUserGroupName') || {}).value || '').trim();
+        });
+    }
+
     // "Select all" row for a list of user checkboxes. Its checkbox has no value, and the
     // hsc-select-all class keeps it out of every selector that reads the chosen users.
     function buildSelectAllRowHtml(rowClass) {
@@ -6778,8 +6923,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '<i class="md-icon hsc-user-dropdown-caret" style="font-size:1em;margin-left:6px;flex-shrink:0;">expand_more</i>' +
             '</button>' +
             '<div class="filter-dropdown-panel" style="min-width:220px;width:100%;box-sizing:border-box;">' +
-            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0 6px 0;margin-bottom:4px;border-bottom:1px solid var(--line-color);font-size:0.85em;">' +
-            userSelectLinksInnerHtml() + '</div>' +
+            '<div style="padding:2px 0 6px 0;margin-bottom:4px;border-bottom:1px solid var(--line-color);font-size:0.85em;">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;">' + userSelectLinksInnerHtml() + '</div>' +
+            userGroupLinksHtml() + '</div>' +
             rows + '</div>' +
             '</div>';
     }
@@ -6822,6 +6968,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 applyUserQuickSelect(link, Array.from(panel.querySelectorAll('input[type="checkbox"]')));
             });
         });
+        wireUserGroupLinks(panel.querySelector('.hsc-user-group-links'), function () {
+            return Array.from(panel.querySelectorAll(userBoxSelector));
+        }, panel);
         document.addEventListener('click', function closeUserDrop(e) {
             if (!wrapper.isConnected) { document.removeEventListener('click', closeUserDrop); return; }
             if (!panel.contains(e.target) && e.target !== btn) {
@@ -7771,6 +7920,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             ShowMissingTitles: view.querySelector('#chkShowMissingTitles').checked,
             HideLiveTvRecordings: view.querySelector('#chkHideLiveTvRecordings').checked,
             InactiveRowTitle: (view.querySelector('#selInactiveRowTitle') || {}).value || 'Mark',
+            UserGroups: readUserGroups(view, forComparison),
             MissingIncludeGaps: view.querySelector('#chkMissingIncludeGaps').checked,
             MissingExportToFile: view.querySelector('#chkMissingExportToFile').checked,
             MissingExportFolder: view.querySelector('#txtMissingExportFolder').value.trim(),
@@ -7976,7 +8126,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         PrioritizeHighQuality: 'Prioritize high quality',
         TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
-        InactiveRowTitle: 'Home screen: schedule status',
+        InactiveRowTitle: 'Home screen: schedule status', UserGroups: 'User groups',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
         RankedCollectionsEnabled: 'Ranked collections', ShowAdvancedBadges: 'Show Advanced badges', SourceFolders: 'Source folders', SavedFilters: 'Saved filters',
@@ -8423,13 +8573,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
     // Unrestricted / Restricted quick picks above a plain (always open) per-user checkbox list — same
     // look as the dropdown version in buildUserMultiSelectHtml.
+    // One element (callers find it as the list's previousElementSibling), with the "Add group:" row inside.
     function userListSelectLinksHtml() {
-        return '<div class="hsc-user-list-links" style="display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0 6px 0;margin-bottom:4px;font-size:0.85em;">' +
-            userSelectLinksInnerHtml() + '</div>';
+        return '<div class="hsc-user-list-links" style="padding:2px 0 6px 0;margin-bottom:4px;font-size:0.85em;">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;">' + userSelectLinksInnerHtml() + '</div>' +
+            userGroupLinksHtml() + '</div>';
     }
 
     // Wires those links: sets every enabled checkbox in listEl, then fires one change event so
-    // the list's own listeners (and checkFormState) run once.
+    // the list's own listeners (and checkFormState) run once. Locked boxes (a Copy & Sync source
+    // user, a user another profile has) are left alone, also by the groups.
     function wireUserListSelectLinks(linksEl, listEl) {
         if (!linksEl || !listEl) return;
         linksEl.querySelectorAll('.hsc-user-select-unrestricted, .hsc-user-select-restricted').forEach(function (link) {
@@ -8438,6 +8591,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 applyUserQuickSelect(link, Array.from(listEl.querySelectorAll('input[type="checkbox"]')).filter(function (c) { return !c.disabled; }));
             });
         });
+        wireUserGroupLinks(linksEl.querySelector('.hsc-user-group-links'), function () {
+            return Array.from(listEl.querySelectorAll('input[type="checkbox"]:not(.hsc-select-all)'));
+        }, listEl);
     }
 
     // Copy & Sync profiles as the page edits them: HomeSyncProfiles, or the old single source
@@ -16250,6 +16406,21 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 return;
             }
 
+            // A user group without a name could not be shown in the user lists.
+            var _ugNoName = userGroupsWithoutName(view);
+            if (_ugNoName.length > 0) {
+                showPageTab('Settings');
+                var ugBody = _ugNoName[0].closest('.settings-panel-body');
+                if (ugBody && ugBody.style.display === 'none') {
+                    var ugHead = ugBody.parentElement && ugBody.parentElement.querySelector('.settings-panel-toggle');
+                    if (ugHead) ugHead.click();
+                }
+                var ugName = _ugNoName[0].querySelector('.txtUserGroupName');
+                if (ugName) { ugName.scrollIntoView({ block: 'center' }); ugName.focus(); }
+                window.Dashboard.alert('Not saved: ' + (_ugNoName.length === 1 ? 'a user group has' : _ugNoName.length + ' user groups have') + ' no name. Fill in Group name under Settings, or delete the group.');
+                return;
+            }
+
             // A home row with nothing to show (no tag, collection, playlist or top-list) is not saved.
             var _hseEmpty = Array.from(view.querySelectorAll('#tagListContainer .tag-row')).filter(function (r) {
                 return r.querySelector('.selSourceType') && rowChangedHere(r) && !!(r.querySelector('.chkEnableHomeSection') || {}).checked && !hseAllowed(r);
@@ -16776,6 +16947,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkHideLiveTvRecordings').checked = !!config.HideLiveTvRecordings;
                 // Anything but "Keep" is the default "Mark" (as the server reads it, MarksInactive).
                 view.querySelector('#selInactiveRowTitle').value = String(config.InactiveRowTitle || '').trim().toLowerCase() === 'keep' ? 'Keep' : 'Mark';
+                renderUserGroups(view, config.UserGroups || []);
                 view.querySelector('#chkMissingIncludeGaps').checked = !!config.MissingIncludeGaps;
                 view.querySelector('#chkMissingExportToFile').checked = !!config.MissingExportToFile;
                 view.querySelector('#txtMissingExportFolder').value = config.MissingExportFolder || '';
@@ -16863,6 +17035,31 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (wasDirty) { writeLeaveState(null); hideDraftBar(); loadConfig(); }
                 showPageTab(target);
             });
+        });
+
+        // Settings > User groups: New group / Delete, and the user lists follow every edit.
+        view.addEventListener('click', function (e) {
+            var box = view.querySelector('#userGroupList');
+            if (!box) return;
+            if (e.target.closest('#btnAddUserGroup')) {
+                if (!box.dataset.loaded) { window.Dashboard.alert('The users are still loading. Try again in a moment.'); return; }
+                box.insertAdjacentHTML('beforeend', userGroupCardHtml({ Name: '', UserIds: [] }, box._ugUsers || []));
+                var nm = box.lastElementChild.querySelector('.txtUserGroupName'); if (nm) nm.focus();
+                userGroupsChanged(view);
+                setTimeout(checkFormState, 0);
+                return;
+            }
+            var del = e.target.closest('.btnRemoveUserGroup');
+            if (del && box.contains(del)) {
+                del.closest('.hsc-user-group').remove();
+                userGroupsChanged(view);
+                setTimeout(checkFormState, 0);
+            }
+        }, rootOpts);
+        ['input', 'change'].forEach(function (ev) {
+            view.addEventListener(ev, function (e) {
+                if (e.target.closest && e.target.closest('#userGroupList')) userGroupsChanged(view);
+            }, rootOpts);
         });
 
         // AI: OpenAI-compatible connections (Add / Remove) and the Model dropdowns.

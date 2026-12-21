@@ -866,6 +866,8 @@ namespace HomeScreenCompanion
         public string? TmdbCountry { get; set; }
         // Null in backups made before it (2026-12-21): the current setting is kept.
         public string? InactiveRowTitle { get; set; }
+        // Null in backups made before User groups (2026-12-21): the current groups are kept.
+        public List<UserGroup>? UserGroups { get; set; }
     }
 
     public class BackupApiKeys
@@ -4314,7 +4316,9 @@ public class HomeScreenCompanionService : IService
                     JsonMaxItems              = config.JsonMaxItems,
                     AiMaxItems                = config.AiMaxItems,
                     TmdbCountry               = config.TmdbCountry ?? "",
-                    InactiveRowTitle          = config.InactiveRowTitle ?? "Mark"
+                    InactiveRowTitle          = config.InactiveRowTitle ?? "Mark",
+                    UserGroups                = (config.UserGroups ?? new List<UserGroup>()).Where(g => g != null)
+                        .Select(g => new UserGroup { Name = g.Name ?? "", UserIds = (g.UserIds ?? new List<string>()).ToList() }).ToList()
                 };
                 file.Sections.Add("Settings");
             }
@@ -4475,6 +4479,16 @@ public class HomeScreenCompanionService : IService
                     if (s.AiMaxItems != null) config.AiMaxItems = s.AiMaxItems.Value;
                     if (s.TmdbCountry != null) config.TmdbCountry = s.TmdbCountry;
                     if (s.InactiveRowTitle != null) config.InactiveRowTitle = s.InactiveRowTitle;
+                    if (s.UserGroups != null)
+                    {
+                        // User ids are per server: users this server lacks are left out (with a warning).
+                        config.UserGroups = s.UserGroups.Where(g => g != null && !string.IsNullOrWhiteSpace(g.Name)).Select(g =>
+                        {
+                            var ids = (g.UserIds ?? new List<string>()).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                            PruneUnknownUsers(ids, knownUsers, response.Warnings, $"User group '{g.Name}'");
+                            return new UserGroup { Name = g.Name.Trim(), UserIds = ids };
+                        }).ToList();
+                    }
                     if (s.ShowMissingTitles != null) config.ShowMissingTitles = s.ShowMissingTitles.Value;
                     if (s.HideLiveTvRecordings != null) config.HideLiveTvRecordings = s.HideLiveTvRecordings.Value;
                     if (s.MissingIncludeGaps != null) config.MissingIncludeGaps = s.MissingIncludeGaps.Value;

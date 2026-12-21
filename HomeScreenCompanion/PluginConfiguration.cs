@@ -89,6 +89,10 @@ namespace HomeScreenCompanion
         // is, so it never changes (Emby's apps keep row titles until restarted, Apple TV report
         // 2026-12). Anything else counts as "Mark" (HomeScreenCompanionTask.MarksInactive).
         public string InactiveRowTitle { get; set; } = "Mark";
+        // Settings > User groups (owner, 2026-12-21): saved sets of Emby users (Family, Kids …). Only the
+        // page reads them: a group's link in a user list ticks its users. Nothing remembers the group,
+        // so changing one later changes no source, run or profile. Empty = nothing new shows.
+        public List<UserGroup> UserGroups { get; set; } = new List<UserGroup>();
         // The Missing tab's export: shows in the library that lack episodes go into downloads and the
         // kept file too; "Keep the list in a file" writes it to MissingExportFolder ("" = the plugin's
         // own folder) as JSON and / or CSV (MissingTitlesExport).
@@ -240,6 +244,14 @@ namespace HomeScreenCompanion
         // the set is saved new or changed (RowShuffle.Saved); the page never sets it.
         public string StartDate { get; set; } = "";
         public List<string> Rows { get; set; } = new List<string>();
+    }
+
+    // One user group (Settings > User groups): a name and the Emby user ids in it. A shortcut for the
+    // page's user lists only; no run reads it.
+    public class UserGroup
+    {
+        public string Name { get; set; } = "";
+        public List<string> UserIds { get; set; } = new List<string>();
     }
 
     public class TagConfig
