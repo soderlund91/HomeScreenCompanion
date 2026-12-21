@@ -864,6 +864,8 @@ namespace HomeScreenCompanion
         public int? AiMaxItems { get; set; }
         // Null in backups made before it (2026-11-30): the current country is kept.
         public string? TmdbCountry { get; set; }
+        // Null in backups made before it (2026-12-21): the current setting is kept.
+        public string? InactiveRowTitle { get; set; }
     }
 
     public class BackupApiKeys
@@ -2211,8 +2213,8 @@ public class HomeScreenCompanionService : IService
                 if (!settingsDict.ContainsKey("SectionType"))
                     settingsDict["SectionType"] = HomeScreenCompanionTask.DefaultSectionType(tc);
                 // An empty title would clear the row's name in Emby, and a tag row outside its
-                // schedule keeps its "[INACTIVE]" title.
-                HomeScreenCompanionTask.ApplyRowTitle(settingsDict, tc, _jsonSerializer);
+                // schedule keeps its "[INACTIVE]" title (with Schedule status "Mark").
+                HomeScreenCompanionTask.ApplyRowTitle(settingsDict, tc, _jsonSerializer, config);
                 // Playlist rows keep each user's own playlist (ParentId is left as it is).
                 HomeScreenCompanionTask.NormalizePlaylistSectionSettings(settingsDict);
 
@@ -4311,7 +4313,8 @@ public class HomeScreenCompanionService : IService
                     TmdbMaxItems              = config.TmdbMaxItems,
                     JsonMaxItems              = config.JsonMaxItems,
                     AiMaxItems                = config.AiMaxItems,
-                    TmdbCountry               = config.TmdbCountry ?? ""
+                    TmdbCountry               = config.TmdbCountry ?? "",
+                    InactiveRowTitle          = config.InactiveRowTitle ?? "Mark"
                 };
                 file.Sections.Add("Settings");
             }
@@ -4471,6 +4474,7 @@ public class HomeScreenCompanionService : IService
                     if (s.JsonMaxItems != null) config.JsonMaxItems = s.JsonMaxItems.Value;
                     if (s.AiMaxItems != null) config.AiMaxItems = s.AiMaxItems.Value;
                     if (s.TmdbCountry != null) config.TmdbCountry = s.TmdbCountry;
+                    if (s.InactiveRowTitle != null) config.InactiveRowTitle = s.InactiveRowTitle;
                     if (s.ShowMissingTitles != null) config.ShowMissingTitles = s.ShowMissingTitles.Value;
                     if (s.HideLiveTvRecordings != null) config.HideLiveTvRecordings = s.HideLiveTvRecordings.Value;
                     if (s.MissingIncludeGaps != null) config.MissingIncludeGaps = s.MissingIncludeGaps.Value;

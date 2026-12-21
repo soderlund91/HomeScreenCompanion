@@ -2195,6 +2195,23 @@
                             <div class="fieldDescription">When Emby adds or updates a movie or show that is on one of your External or AI lists, it gets the tag right away instead of at the next sync. Turn it off if your library is very large and scanned often: titles then get their tags at the next sync.</div>
                         </div>
 
+                        <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Home screen</div>
+
+                        <div class="inputContainer">
+                            <label class="selectLabel" for="selInactiveRowTitle">Schedule status</label>
+                            <select is="emby-select" id="selInactiveRowTitle">
+                                <option value="Mark">Mark with [INACTIVE]</option>
+                                <option value="Keep">Keep title</option>
+                            </select>
+                            <div class="fieldDescription">The title of a home row that shows a source's tag, while the source is outside its schedule. The row is empty then, so Emby does not show it.
+                                <ul style="margin: 6px 0 0; padding-left: 1.2em;">
+                                    <li><strong>Mark with [INACTIVE]:</strong> the title starts with [INACTIVE], so you can see in Emby's home screen settings which rows are waiting for their schedule.</li>
+                                    <li><strong>Keep title:</strong> the title stays the same all year. Choose this if an Emby app (such as Apple TV) still shows [INACTIVE] after the row is back, until the app is restarted.</li>
+                                </ul>
+                                Applies at the next sync. Collection and playlist rows are removed outside the schedule either way.
+                            </div>
+                        </div>
+
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Syncs</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -3153,7 +3170,7 @@
                     <i class="md-icon help-feat-icon">event_busy</i>
                     <div><strong>Outside the schedule</strong> — the next sync removes the source's tag, collection and playlists, as when the source is switched off; when the schedule starts again they come back.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li>A home row that shows the source's <strong>tag</strong> stays all year: while the schedule is off it is empty, so Emby does not show it. In Emby's home screen settings its title starts with <strong>[INACTIVE]</strong>, and you can move it there like any row.</li>
+                            <li>A home row that shows the source's <strong>tag</strong> stays all year: while the schedule is off it is empty, so Emby does not show it. In Emby's home screen settings its title starts with <strong>[INACTIVE]</strong>, and you can move it there like any row. With <em>Schedule status: Keep title</em> in Settings the title stays as it is.</li>
                             <li>A <strong>collection or playlist</strong> row is removed and comes back right below the row that was above it.</li>
                             <li>Each sync puts the row's settings back, also if Emby's own row editor dropped the tag. A new row goes where its <strong>Position</strong> (Home Screen tab) says: at the bottom, at the top or after a chosen row.</li>
                             <li>The <em>Schedule Switch</em> task checks every 15 minutes and starts a sync as soon as a schedule starts or ends, so you don't have to wait for the nightly run.</li>
@@ -3480,6 +3497,10 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bolt</i>
                     <div><strong>Real-time tagging</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — On by default. A movie or show that is on one of your External or AI lists gets the source's tag as soon as Emby adds or updates it, so a tag row shows a new title before the next sync. Collections and playlists still wait for the sync. Off: titles get their tags at the next sync. On a very large library that is scanned often, turning it off saves the server work. Top-list copies are linked to their movie either way.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">event_busy</i>
+                    <div><strong>Schedule status</strong> <span style="opacity:0.6;">(Home screen)</span> — The title of a home row that shows a source's tag while the source is outside its schedule (the row is empty then, so Emby does not show it). <em>Mark with [INACTIVE]</em> (default) puts [INACTIVE] in front, so you can see in Emby's home screen settings which rows are waiting for their schedule. <em>Keep title</em> leaves the title as it is all year. Choose it if an Emby app, such as Apple TV, keeps row titles until it is restarted and still shows [INACTIVE] after the row is back. Applies at the next sync. Collection and playlist rows are removed outside the schedule either way.</div>
                 </div>
                 <div id="help-hide-libs" class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>

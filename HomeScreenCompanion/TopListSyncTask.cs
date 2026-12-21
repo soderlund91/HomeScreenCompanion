@@ -684,7 +684,7 @@ namespace HomeScreenCompanion
                 tcSettings["ExcludedFolders"] = tcExcStr;
                 tc.HomeSectionSettings = jsonSerializer.SerializeToString(tcSettings);
                 if (rotating) tcSettings.Remove("CustomName");
-                else HomeScreenCompanionTask.ApplyRowTitle(tcSettings, tc, jsonSerializer);
+                else HomeScreenCompanionTask.ApplyRowTitle(tcSettings, tc, jsonSerializer, config);
 
                 if (!rotating && !string.IsNullOrEmpty(tc.Tag))
                 {

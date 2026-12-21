@@ -7770,6 +7770,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
             ShowMissingTitles: view.querySelector('#chkShowMissingTitles').checked,
             HideLiveTvRecordings: view.querySelector('#chkHideLiveTvRecordings').checked,
+            InactiveRowTitle: (view.querySelector('#selInactiveRowTitle') || {}).value || 'Mark',
             MissingIncludeGaps: view.querySelector('#chkMissingIncludeGaps').checked,
             MissingExportToFile: view.querySelector('#chkMissingExportToFile').checked,
             MissingExportFolder: view.querySelector('#txtMissingExportFolder').value.trim(),
@@ -7975,6 +7976,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         PrioritizeHighQuality: 'Prioritize high quality',
         TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
+        InactiveRowTitle: 'Home screen: schedule status',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
         RankedCollectionsEnabled: 'Ranked collections', ShowAdvancedBadges: 'Show Advanced badges', SourceFolders: 'Source folders', SavedFilters: 'Saved filters',
@@ -16772,6 +16774,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;
                 view.querySelector('#chkShowMissingTitles').checked = !!config.ShowMissingTitles;
                 view.querySelector('#chkHideLiveTvRecordings').checked = !!config.HideLiveTvRecordings;
+                // Anything but "Keep" is the default "Mark" (as the server reads it, MarksInactive).
+                view.querySelector('#selInactiveRowTitle').value = String(config.InactiveRowTitle || '').trim().toLowerCase() === 'keep' ? 'Keep' : 'Mark';
                 view.querySelector('#chkMissingIncludeGaps').checked = !!config.MissingIncludeGaps;
                 view.querySelector('#chkMissingExportToFile').checked = !!config.MissingExportToFile;
                 view.querySelector('#txtMissingExportFolder').value = config.MissingExportFolder || '';

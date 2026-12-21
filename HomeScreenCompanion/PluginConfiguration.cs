@@ -84,6 +84,11 @@ namespace HomeScreenCompanion
         // (LiveTvRecordings), neither picked nor counted as taste. Off by default (owner, 2026-11-30,
         // instead of PR #54): a recording folder can be a whole movie or show library.
         public bool HideLiveTvRecordings { get; set; } = false;
+        // Settings > Home screen > Schedule status: the title of a tag row outside its schedule.
+        // "Mark" (default, as before) puts "[INACTIVE] " in front; "Keep" leaves the title as it
+        // is, so it never changes (Emby's apps keep row titles until restarted, Apple TV report
+        // 2026-12). Anything else counts as "Mark" (HomeScreenCompanionTask.MarksInactive).
+        public string InactiveRowTitle { get; set; } = "Mark";
         // The Missing tab's export: shows in the library that lack episodes go into downloads and the
         // kept file too; "Keep the list in a file" writes it to MissingExportFolder ("" = the plugin's
         // own folder) as JSON and / or CSV (MissingTitlesExport).

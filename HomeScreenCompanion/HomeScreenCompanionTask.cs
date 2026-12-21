@@ -5277,7 +5277,10 @@ namespace HomeScreenCompanion
                     settingsDict["SectionType"] = DefaultSectionType(tc);
 
                 FillDefaultCustomName(settingsDict, tc);
-                if (scheduledOffTagRow) MarkInactive(settingsDict);
+                // Schedule status "Keep": the row keeps its title, and a row marked before loses
+                // the prefix here (the copies below likewise).
+                bool markInactive = scheduledOffTagRow && MarksInactive(config);
+                if (markInactive) MarkInactive(settingsDict);
                 NormalizePlaylistSectionSettings(settingsDict);
 
                 settingsDict.TryGetValue("SectionType", out var sectionType);
@@ -5503,8 +5506,8 @@ namespace HomeScreenCompanion
                 if (sectionType == "items" && (scheduledOffTagRow || IsTagRow(tc, _jsonSerializer))
                     && settingsDict.TryGetValue("_queryTagId", out var _copyTagId) && !string.IsNullOrEmpty(_copyTagId))
                 {
-                    int _copies = SetInactiveTitles(config, tc, _copyTagId, scheduledOffTagRow, true, false, cancellationToken);
-                    if (_copies > 0) _log.Ok($"{_hsDisplayName}: {(scheduledOffTagRow ? "[INACTIVE] put on" : "[INACTIVE] taken off")} {RunLog.Plural(_copies, "Copy & Sync copy", "Copy & Sync copies")}");
+                    int _copies = SetInactiveTitles(config, tc, _copyTagId, markInactive, true, false, cancellationToken);
+                    if (_copies > 0) _log.Ok($"{_hsDisplayName}: {(markInactive ? "[INACTIVE] put on" : "[INACTIVE] taken off")} {RunLog.Plural(_copies, "Copy & Sync copy", "Copy & Sync copies")}");
                 }
 
                 if (_posMove)
@@ -5991,12 +5994,17 @@ namespace HomeScreenCompanion
         internal static string StripInactive(string? title)
             => title != null && title.StartsWith(InactivePrefix, StringComparison.OrdinalIgnoreCase) ? title.Substring(InactivePrefix.Length) : title ?? "";
 
+        // Settings > Home screen > Schedule status: does a tag row outside its schedule get
+        // InactivePrefix? Only "Keep" says no (the title never changes, owner 2026-12-21).
+        internal static bool MarksInactive(PluginConfiguration? config)
+            => !string.Equals((config?.InactiveRowTitle ?? "").Trim(), "Keep", StringComparison.OrdinalIgnoreCase);
+
         // The title a group's row is written with: the pre-filled one when empty, with InactivePrefix
-        // for a tag row outside its schedule (as the sync sets it).
-        internal static void ApplyRowTitle(Dictionary<string, string> settings, TagConfig tc, IJsonSerializer json)
+        // for a tag row outside its schedule (as the sync sets it, see MarksInactive).
+        internal static void ApplyRowTitle(Dictionary<string, string> settings, TagConfig tc, IJsonSerializer json, PluginConfiguration? config)
         {
             FillDefaultCustomName(settings, tc);
-            if (tc.Active && !IsScheduleActive(tc.ActiveIntervals, RunGate.ScheduleNow) && IsTagRow(tc, json))
+            if (MarksInactive(config) && tc.Active && !IsScheduleActive(tc.ActiveIntervals, RunGate.ScheduleNow) && IsTagRow(tc, json))
                 MarkInactive(settings);
         }
 
