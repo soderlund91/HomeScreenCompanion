@@ -2176,12 +2176,11 @@ public class HomeScreenCompanionService : IService
                 if (config == null)
                     return new HscApplyTagHomeSectionsResponse { Success = false, Message = "Plugin configuration not available." };
 
-                var tc = config.Tags?.FirstOrDefault(t =>
-                    string.Equals(t.Name, request.TagName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(t.Tag,  request.TagName, StringComparison.OrdinalIgnoreCase));
+                // By the source's GroupKey (the page sends it), so a name that is another source's tag is not mixed up.
+                var tc = HomeScreenCompanionTask.FindEntry(config.Tags, request.TagName);
 
                 if (tc == null)
-                    return new HscApplyTagHomeSectionsResponse { Success = false, Message = $"Tag '{request.TagName}' not found." };
+                    return new HscApplyTagHomeSectionsResponse { Success = false, Message = $"Tag '{HomeScreenCompanionTask.EntryLabel(request.TagName)}' not found." };
 
                 if (!SourceTopLists.PlainRow(tc))
                     return new HscApplyTagHomeSectionsResponse { Success = true, Message = "Home section not enabled for this tag." };
@@ -2192,8 +2191,8 @@ public class HomeScreenCompanionService : IService
                 {
                     var rotTask = HomeScreenCompanionTask.Instance;
                     if (rotTask == null || config.DryRunMode || !RotatingRow.Due(tc, _jsonSerializer)) return new HscApplyTagHomeSectionsResponse { Success = true, Message = "Nothing to apply now." };
-                    var rotName = !string.IsNullOrWhiteSpace(tc.Name) ? tc.Name : tc.Tag;
-                    _ = System.Threading.Tasks.Task.Run(() => rotTask.RunSingleEntryAsync(rotName, CancellationToken.None));
+                    var rotKey = HomeScreenCompanionTask.GroupKey(tc);
+                    _ = System.Threading.Tasks.Task.Run(() => rotTask.RunSingleEntryAsync(rotKey, CancellationToken.None));
                     return new HscApplyTagHomeSectionsResponse { Success = true, Message = "Rotating row: Run Group started." };
                 }
 
@@ -4420,6 +4419,14 @@ public class HomeScreenCompanionService : IService
                 var plugin = Plugin.Instance;
                 if (plugin == null)
                     return Fail(response, "Plugin not initialized.");
+                // A run works on the settings it started with, and the restore changes that very object:
+                // not while a run is busy. Holding the gate keeps a run from starting mid-restore.
+                using var gate = RunGate.TryEnter("Restore");
+                if (gate == null || HomeScreenCompanionTask.IsRunning || HomeSectionSyncTask.IsRunning || TopListSyncTask.IsRunning)
+                {
+                    var holder = RunGate.Holder;
+                    return Fail(response, $"{(string.IsNullOrEmpty(holder) || holder == "Restore" ? "A sync" : holder)} is running. Restore when it has finished.");
+                }
                 var config = plugin.Configuration;
                 // The sources as they were before the restore (they may be replaced first): the source
                 // a list that leaves with the restore came from (SourceTopLists.QueueVanished).
@@ -4690,6 +4697,9 @@ public class HomeScreenCompanionService : IService
                 // lacks gets the library and rows it has here), and a list whose source is gone or
                 // switched off is queued for removal. A list whose source the restore left out is kept.
                 SourceTopLists.Derive(new PluginConfiguration { Tags = tagsBefore, TopLists = listsBefore }, config, keepOrphans: true);
+                // As a settings save does: a source the backup lacks leaves its tag, collection, home rows
+                // and playlists to the next full run, instead of being left behind with nothing tracking them.
+                HomeScreenCompanionTask.RecordDeletedGroups(new PluginConfiguration { Tags = tagsBefore }, config);
                 plugin.SaveConfiguration();
                 if (mirrorChanged) TopListCollectionMirror.QueueFullSync();
                 response.Success = true;

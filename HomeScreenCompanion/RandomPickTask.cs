@@ -97,7 +97,7 @@ namespace HomeScreenCompanion
                 {
                     try
                     {
-                        var gs = await task.RunRandomPickAsync(name, cancellationToken).ConfigureAwait(false);
+                        var gs = await task.RunRandomPickAsync(HomeScreenCompanionTask.GroupKey(t), cancellationToken).ConfigureAwait(false);
                         if (gs == null)
                             _logger.Info("Random pick: not run ({0})", name);
                         else

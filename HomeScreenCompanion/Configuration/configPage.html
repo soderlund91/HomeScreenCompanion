@@ -165,6 +165,17 @@
         .hsc-user-group-links .hsc-user-group-link.on { font-weight: 700; }
         .hsc-user-group-links .hsc-user-group-link .md-icon { font-size: 1.05em; vertical-align: -2px; margin-right: 2px; }
         .hsc-user-group-links .hsc-user-group-link.empty { opacity: 0.45; cursor: default; }
+        /* Position > Row: whose home screen the row list comes from (a small inline picker). */
+        .hsc-pos-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 6px; font-size: 0.85em; }
+        .hsc-pos-ref > span:first-child { opacity: 0.7; }
+        .hsc-pos-ref-user {
+            background: transparent; border: 0; border-bottom: 1px dashed currentColor; border-radius: 0; padding: 0 2px; max-width: 100%;
+            color: var(--hsc-primary-text); font: inherit; font-weight: 600; cursor: pointer;
+        }
+        .hsc-pos-ref-user:focus-visible { outline: 2px solid var(--hsc-focus); outline-offset: 2px; }
+        .hsc-pos-ref-user option { background: var(--plugin-popup-bg); color: var(--plugin-popup-color); font-weight: 400; }
+        .hsc-pos-ref-note { opacity: 0.7; }
+        .hsc-pos-ref-note.warn { opacity: 1; color: var(--hsc-warning-text); }
         /* Collapsible rows (sources, top-lists): surface-1 + hairline, no coloured border, no shadow */
         .tag-row {
             position: relative;
@@ -2225,12 +2236,6 @@
                             </div>
                         </div>
 
-                        <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">User groups</div>
-
-                        <div class="fieldDescription" style="margin-bottom: 10px;">Users you often pick together, such as Family or Kids. Every list where you pick users gets a row <em>Add group</em>: click a group to tick its users, and click it again to untick them. A group is only a shortcut: changing it later does not change who is picked anywhere.</div>
-                        <div id="userGroupList"></div>
-                        <button type="button" is="emby-button" id="btnAddUserGroup" class="raised btn-neutral"><i class="md-icon" style="margin-right:5px;">add</i><span>New group</span></button>
-
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Syncs</div>
 
                         <div class="checkboxContainer checkboxContainer-withDescription">
@@ -2274,6 +2279,19 @@
                                 <span>If you save recordings in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch, not only the recordings.</span>
                             </div>
                         </div>
+                    </div>
+                </div>
+
+                <div class="advanced-section settings-panel" style="margin-bottom: 15px;">
+                    <div class="advanced-header settings-panel-toggle">
+                        <i class="md-icon hsc-panel-icon">groups</i>
+                        <span class="hsc-title">User groups</span>
+                        <i class="md-icon settings-panel-chevron" style="margin-left: auto; transition: transform 0.2s;">expand_more</i>
+                    </div>
+                    <div class="advanced-body settings-panel-body" style="display:none;">
+                        <div class="fieldDescription" style="margin-top: 4px; margin-bottom: 10px;">Users you often pick together, such as Family or Kids. Every list where you pick users gets a row <em>Add group</em>: click a group to tick its users, and click it again to untick them (users who are also in another ticked group stay). A group is only a shortcut: changing it later does not change who is picked anywhere.</div>
+                        <div id="userGroupList"></div>
+                        <button type="button" is="emby-button" id="btnAddUserGroup" class="raised btn-neutral"><i class="md-icon" style="margin-right:5px;">add</i><span>New group</span></button>
                     </div>
                 </div>
 
@@ -3450,7 +3468,7 @@
                     <i class="md-icon help-feat-icon">tune</i>
                     <div><strong>Basic / Advanced</strong> — The switch at the top right of the page. <em>Basic</em> hides the settings for power users, such as the TV show level, tag images, priority override, the Blacklist tab and the look of home rows (card size, scroll direction …). Each of them is marked <em>Advanced</em>. One you already use stays visible in Basic; set it back to its default and save, and it is hidden. <em>Advanced</em> shows them all. Nothing is switched off by choosing Basic.</div>
                 </div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">The <strong>Settings</strong> tab has five panels: <em>External list settings</em>, <em>AI Settings</em>, <em>Settings</em>, <em>Advanced Settings</em> and <em>Backup &amp; Restore</em>. Click <strong>Save Settings</strong> after a change.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">The <strong>Settings</strong> tab has six panels: <em>External list settings</em>, <em>AI Settings</em>, <em>Settings</em>, <em>User groups</em>, <em>Advanced Settings</em> and <em>Backup &amp; Restore</em>. Click <strong>Save Settings</strong> after a change.</div>
                 <div class="hsc-eyebrow" style="margin:14px 0 8px;">External list settings</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">key</i>
@@ -3521,10 +3539,6 @@
                     <i class="md-icon help-feat-icon">event_busy</i>
                     <div><strong>Schedule status</strong> <span style="opacity:0.6;">(Home screen)</span> — The title of a home row that shows a source's tag while the source is outside its schedule (the row is empty then, so Emby does not show it). <em>Mark with [INACTIVE]</em> (default) puts [INACTIVE] in front, so you can see in Emby's home screen settings which rows are waiting for their schedule. <em>Keep title</em> leaves the title as it is all year. Choose it if an Emby app, such as Apple TV, keeps row titles until it is restarted and still shows [INACTIVE] after the row is back. Applies at the next sync. Collection and playlist rows are removed outside the schedule either way.</div>
                 </div>
-                <div class="help-feature-row">
-                    <i class="md-icon help-feat-icon">groups</i>
-                    <div><strong>User groups</strong> — Users you often pick together, such as Family or Kids. Click <em>New group</em>, give it a name and tick its users; a user can be in several groups. Every list where you pick users (a source's home row and playlist, top-lists, Your Next Watch, Copy &amp; Sync, Continue Watching bump) then has a row <em>Add group</em> under <em>Select only</em>. Click a group to tick its users: the users already ticked stay, so you can add several groups. When all of a group's users are ticked the group is marked with a check, and a click unticks them. A group is only a shortcut: a source does not remember it, so changing or deleting a group later does not change who is picked anywhere. Save the settings before you use a new or changed group.</div>
-                </div>
                 <div id="help-hide-libs" class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
                     <div><strong>Hide HSC libraries</strong> <span style="opacity:0.6;">(Features)</span> — On by default. Keeps the libraries HSC creates — those of top-lists and of ranked collections — out of every user's sidebar, "My Media" tiles and "Latest" rows; only their top-list rows and collections show them. TV show top-list libraries are always kept out of Latest, Continue Watching and Next Up, and ranked-collection libraries out of every other home row, whatever this setting is.</div>
@@ -3534,6 +3548,11 @@
                     <div><strong>Hide Live TV recordings</strong> <span style="opacity:0.6;">(Features)</span> — Off by default. Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders chosen under Live TV in Emby's settings, or in Emby's default recording folder. If recordings are saved in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch.</div>
                 </div>
 
+                <div class="hsc-eyebrow" style="margin:18px 0 8px;">User groups</div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">groups</i>
+                    <div><strong>User groups</strong> — Users you often pick together, such as Family or Kids. Click <em>New group</em>, give it a name and tick its users; a user can be in several groups. Every list where you pick users (a source's home row and playlist, top-lists, Your Next Watch, Copy &amp; Sync, Continue Watching bump) then has a row <em>Add group</em> under <em>Select only</em>. Click a group to tick its users: the users already ticked stay, so you can add several groups. When all of a group's users are ticked the group is marked with a check, and a click unticks them, except users who are also in another group that is marked: they stay ticked. A group is only a shortcut: a source does not remember it, so changing or deleting a group later does not change who is picked anywhere. Save the settings before you use a new or changed group.</div>
+                </div>
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
                 <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em> and <em>Keep top-list shows out of Favorites</em>, which are shown in <em>Advanced</em> (and in <em>Basic</em> while they are off). Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
@@ -3622,7 +3641,7 @@
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">save</i>
-                    <div><strong>Backup &amp; Restore</strong> — Export your plugin configuration (settings, API keys, tag &amp; collection groups, saved filters, top lists and home screen sync) to a file, or restore any selection of those sections from a previous backup. Found at the bottom of the <strong>Settings</strong> tab. Recommended before making large changes. The file holds your API keys, so keep it private. To move just one source or top-list to another server, use <strong>Copy</strong> on it and <strong>Paste source</strong> / <strong>Paste top-list</strong> on the other server instead.</div>
+                    <div><strong>Backup &amp; Restore</strong> — Export your plugin configuration (settings, API keys, tag &amp; collection groups, saved filters, top lists and home screen sync) to a file, or restore any selection of those sections from a previous backup. Found at the bottom of the <strong>Settings</strong> tab. Recommended before making large changes. The file holds your API keys, so keep it private. Restore is not possible while a sync is running: wait until it has finished. Sources you have now that are not in the restored backup are removed by the next sync with their home rows and playlists, as when you delete a source. To move just one source or top-list to another server, use <strong>Copy</strong> on it and <strong>Paste source</strong> / <strong>Paste top-list</strong> on the other server instead.</div>
                 </div>
 
                 <!-- 9. TROUBLESHOOTING -->

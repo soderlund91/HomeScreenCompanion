@@ -104,6 +104,32 @@ namespace HomeScreenCompanion
             return all;
         }
 
+        // The versions of a hand-picked or pinned film (Picked) → one of them, for this run: a
+        // version can have other provider ids than the film, or none, and is still the same title
+        // (PopularityCounter.FilmKeys, the playlist's one-copy-per-film). Emptied when a run starts.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<long, BaseItem> _pickedFilm
+            = new System.Collections.Concurrent.ConcurrentDictionary<long, BaseItem>();
+
+        internal static void ForgetPickedVersions() => _pickedFilm.Clear();
+
+        /// <summary>WithVersions for a hand-picked or pinned title: its versions count as that title.</summary>
+        internal static List<BaseItem> Picked(BaseItem item)
+        {
+            var all = WithVersions(item);
+            if (all.Count < 2) return all;
+            // One film for all its versions, whichever of them was picked: one with an IMDb id, else a
+            // TMDb id (so it is the same title as that id on a list), then the lowest id.
+            var film = all.OrderBy(v => string.IsNullOrEmpty(v.GetProviderId("Imdb")) ? 1 : 0)
+                .ThenBy(v => string.IsNullOrEmpty(v.GetProviderId("Tmdb")) ? 1 : 0)
+                .ThenBy(v => v.InternalId).First();
+            foreach (var v in all) _pickedFilm[v.InternalId] = film;
+            return all;
+        }
+
+        /// <summary>The hand-picked or pinned film a version came in with (see Picked); else the item itself.</summary>
+        internal static BaseItem FilmOf(BaseItem item) =>
+            item != null && _pickedFilm.TryGetValue(item.InternalId, out var film) ? film : item!;
+
         // The libraries chosen for the source's top-list (TopListLibraryIds, the only library choice a
         // source has); null when it makes no top-list or takes all libraries.
         internal static TopListLibraries? PreferredLibraries(TagConfig? source)

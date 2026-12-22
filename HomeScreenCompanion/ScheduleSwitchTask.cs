@@ -75,11 +75,25 @@ namespace HomeScreenCompanion
             var changed = now.Where(kv => !was.TryGetValue(kv.Key, out var w) || w != kv.Value)
                 .Select(kv => $"{kv.Key} {(kv.Value ? "started" : "ended")}")
                 .Concat(was.Keys.Where(k => !now.ContainsKey(k)).Select(k => $"{k} removed")).ToList();
+            // Dry run: the sync only simulates the switch, so it is not saved as made; the first check
+            // after Dry Run is switched off makes it. The simulated sync runs once per change.
+            if (config.DryRunMode)
+            {
+                if (_dryRunState == state) { RunDueRotations(config); ShuffleRows(config, cancellationToken); return Task.CompletedTask; }
+                _dryRunState = state;
+                _logger.Info("Dry run — schedule changed ({0}); running the Tag & Collection Sync, which only simulates it. The switch is made once Dry Run is off", string.Join(", ", changed));
+                _taskManager.QueueScheduledTask<HomeScreenCompanionTask>();
+                return Task.CompletedTask;
+            }
+            _dryRunState = null;
             _logger.Info("Schedule changed ({0}); running the Tag & Collection Sync", string.Join(", ", changed));
             Save(statePath, state);
             _taskManager.QueueScheduledTask<HomeScreenCompanionTask>();
             return Task.CompletedTask;
         }
+
+        // The schedule state a dry run simulated a switch to (see Execute): in memory only.
+        private static string? _dryRunState;
 
         // Rotating rows on their way to the next item, or new or changed: only their Run Groups run.
         private void RunDueRotations(PluginConfiguration config)
@@ -89,9 +103,9 @@ namespace HomeScreenCompanion
             var due = config.Tags.Where(t => RotatingRow.Is(t) && t.Active && t.EnableHomeSection && !string.IsNullOrWhiteSpace(t.Tag)
                     && (t.HomeSectionUserIds?.Count ?? 0) > 0 && RotatingRow.Items(t).Count > 0
                     && HomeScreenCompanionTask.IsScheduleActive(t.ActiveIntervals, DateTime.Now) && RotatingRow.Due(t, _json))
-                .Select(t => string.IsNullOrWhiteSpace(t.Name) ? t.Tag : t.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .Select(HomeScreenCompanionTask.GroupKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (due.Count == 0) return;
-            _logger.Info("Rotating row due; running {0}", string.Join(", ", due.Select(n => $"Run Group '{n}'")));
+            _logger.Info("Rotating row due; running {0}", string.Join(", ", due.Select(n => $"Run Group '{HomeScreenCompanionTask.EntryLabel(n)}'")));
             foreach (var name in due)
                 _ = Task.Run(() => task.RunSingleEntryAsync(name, CancellationToken.None));
         }

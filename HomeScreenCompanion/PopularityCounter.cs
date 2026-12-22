@@ -131,7 +131,8 @@ namespace HomeScreenCompanion
         /// <summary>
         /// The film a movie item belongs to: a film's versions are separate items with the same IMDb
         /// id (else TMDb id; a version with only a TMDb id joins the film another version links to
-        /// that TMDb id). Anything that is not a movie is its own item.
+        /// that TMDb id), and a hand-picked or pinned film's merged versions are that film whatever
+        /// their ids (TitleRefs.Picked). Anything that is not a movie is its own item.
         /// </summary>
         internal static Func<BaseItem, string> FilmKeys(IEnumerable<BaseItem> scope)
         {
@@ -144,6 +145,8 @@ namespace HomeScreenCompanion
             return item =>
             {
                 if (!(item is Movie)) return item.Id.ToString("N");
+                // A hand-picked or pinned film's versions are that film, whatever their ids.
+                item = TitleRefs.FilmOf(item);
                 string imdb = item.GetProviderId("Imdb"), tmdb = item.GetProviderId("Tmdb");
                 if (string.IsNullOrEmpty(imdb) && !string.IsNullOrEmpty(tmdb)) imdbByTmdb.TryGetValue(tmdb, out imdb);
                 return !string.IsNullOrEmpty(imdb) ? "imdb:" + imdb

@@ -1974,7 +1974,7 @@ namespace HomeScreenCompanion
         public async Task<(bool Success, string Message)> RunSingleEntryAsync(string entryName, CancellationToken cancellationToken)
         {
             // One run at a time (see RunGate): waits for a running sync / Run Group to finish.
-            using (await RunGate.EnterAsync($"Run Group '{entryName}'", _logger, cancellationToken).ConfigureAwait(false))
+            using (await RunGate.EnterAsync($"Run Group '{EntryLabel(entryName)}'", _logger, cancellationToken).ConfigureAwait(false))
                 return await RunSingleEntryGatedAsync(entryName, cancellationToken).ConfigureAwait(false);
         }
 
@@ -1991,7 +1991,7 @@ namespace HomeScreenCompanion
         /// </summary>
         internal async Task<GroupRunStats?> RunRandomPickAsync(string entryName, CancellationToken cancellationToken)
         {
-            using (await RunGate.EnterAsync($"Random pick '{entryName}'", _logger, cancellationToken).ConfigureAwait(false))
+            using (await RunGate.EnterAsync($"Random pick '{EntryLabel(entryName)}'", _logger, cancellationToken).ConfigureAwait(false))
             {
                 IsRunning = true;
                 _pickOnly = true;
@@ -2047,7 +2047,7 @@ namespace HomeScreenCompanion
                 try
                 {
                     lock (_appliedPicks) _appliedPicks.Clear();
-                    var (ok, _) = await RunSingleEntryInternalAsync(entryName, cancellationToken).ConfigureAwait(false);
+                    var (ok, _) = await RunSingleEntryInternalAsync(groupKey, cancellationToken).ConfigureAwait(false);
                     if (ok && !dry)
                     {
                         SaveAppliedPicks();   // the run made this period's Random pick too
@@ -2094,10 +2094,9 @@ namespace HomeScreenCompanion
                 SaveAppliedPicks();
                 // The source is fresh: its timed run waits for the next period.
                 var runCfg = Plugin.Instance?.Configuration;
-                if (runCfg != null)
-                    TimedRunsDone(runCfg, runCfg.Tags.Where(t =>
-                        string.Equals(t.Name, entryName, StringComparison.OrdinalIgnoreCase) ||
-                        (string.IsNullOrWhiteSpace(t.Name) && string.Equals(t.Tag, entryName, StringComparison.OrdinalIgnoreCase))), started);
+                var ran = FindEntry(runCfg?.Tags, entryName);
+                if (runCfg != null && ran != null)
+                    TimedRunsDone(runCfg, runCfg.Tags.Where(t => string.Equals(GroupKey(t), GroupKey(ran), StringComparison.OrdinalIgnoreCase)), started);
             }
             return result;
             }
@@ -2284,11 +2283,9 @@ namespace HomeScreenCompanion
             _writtenTags = BuildWrittenTags(config);
             _userStatus = UserStatus.Read(_userManager);
 
-            var tagConfig = _preview?.Source ?? config.Tags.FirstOrDefault(t =>
-                string.Equals(t.Name, entryName, StringComparison.OrdinalIgnoreCase) ||
-                (!string.IsNullOrWhiteSpace(t.Name) == false && string.Equals(t.Tag, entryName, StringComparison.OrdinalIgnoreCase)));
-            if (tagConfig == null) { LastRunStatus = $"Failed: entry not found"; _log.Error($"Group '{entryName}' was not found in the saved settings — save your settings and try again"); return (false, $"Entry '{entryName}' not found in saved config"); }
-            if (string.IsNullOrWhiteSpace(tagConfig.Tag)) { LastRunStatus = "Failed: no tag name"; _log.Error($"Group '{entryName}' has no tag name"); return (false, "Entry has no tag name"); }
+            var tagConfig = _preview?.Source ?? FindEntry(config.Tags, entryName);
+            if (tagConfig == null) { LastRunStatus = $"Failed: entry not found"; _log.Error($"Group '{EntryLabel(entryName)}' was not found in the saved settings — save your settings and try again"); return (false, $"Entry '{EntryLabel(entryName)}' not found in saved config"); }
+            if (string.IsNullOrWhiteSpace(tagConfig.Tag)) { LastRunStatus = "Failed: no tag name"; _log.Error($"Group '{EntryLabel(entryName)}' has no tag name"); return (false, "Entry has no tag name"); }
             NormalizeNextWatch(tagConfig);
 
             // A group with several URLs / local sources is stored as one flat TagConfig per source
@@ -3876,6 +3873,32 @@ namespace HomeScreenCompanion
 
         internal static string GroupKey(TagConfig t) => GroupIssues.Key(t.Name, t.Tag);
 
+        /// <summary>
+        /// The source a run is asked for: by its GroupKey (name, unit separator, tag: what the page and
+        /// the timers send), so a source whose name is another source's tag is never taken for it.
+        /// A plain name (an older page): a source with that name, else a source without a name with
+        /// that tag. Spaces around the name or tag do not count (the page saves the name as typed).
+        /// </summary>
+        internal static TagConfig? FindEntry(IEnumerable<TagConfig>? tags, string? entry)
+        {
+            if (tags == null || string.IsNullOrWhiteSpace(entry)) return null;
+            if (entry!.IndexOf('\x1F') >= 0)
+                return tags.FirstOrDefault(t => string.Equals(GroupKey(t), entry, StringComparison.OrdinalIgnoreCase));
+            var e = entry.Trim();
+            return tags.FirstOrDefault(t => string.Equals((t.Name ?? "").Trim(), e, StringComparison.OrdinalIgnoreCase))
+                ?? tags.FirstOrDefault(t => string.IsNullOrWhiteSpace(t.Name) && string.Equals((t.Tag ?? "").Trim(), e, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>What a run's entry (a GroupKey or a name) is called in logs and messages: its name, else its tag.</summary>
+        internal static string EntryLabel(string? entry)
+        {
+            var e = entry ?? "";
+            int sep = e.IndexOf('\x1F');
+            if (sep < 0) return e.Trim();
+            var name = e.Substring(0, sep).Trim();
+            return name.Length > 0 ? name : e.Substring(sep + 1).Trim();
+        }
+
         /// The source's name for the live step under "Last run": "Name [tag]" only when the tag
         /// differs from the name, so a source whose tag is its name is not named twice.
         private static string StepName(string? name, string tag)
@@ -4855,9 +4878,12 @@ namespace HomeScreenCompanion
                     bool bestCopy = BestCopy.Enabled;
                     (List<long> List, HashSet<long> Set) Desired(List<BaseItem> items)
                     {
-                        string KeyOf(BaseItem item) => item.GetProviderId("Imdb")
-                                   ?? item.GetProviderId("Tmdb")
-                                   ?? item.InternalId.ToString();
+                        // A hand-picked or pinned film's versions are that film, whatever their ids (TitleRefs.FilmOf).
+                        string KeyOf(BaseItem item)
+                        {
+                            var film = TitleRefs.FilmOf(item);
+                            return film.GetProviderId("Imdb") ?? film.GetProviderId("Tmdb") ?? film.InternalId.ToString();
+                        }
                         Dictionary<string, List<BaseItem>>? copies = null;
                         if (bestCopy)
                         {
@@ -6886,7 +6912,7 @@ namespace HomeScreenCompanion
                     continue;
                 }
                 bool added = false;
-                foreach (var v in TitleRefs.WithVersions(item))
+                foreach (var v in TitleRefs.Picked(item))
                 {
                     var imdb = v.GetProviderId("Imdb");
                     if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
@@ -6935,7 +6961,7 @@ namespace HomeScreenCompanion
                 // By its id, else by what it is (TitleRefs): Emby may have made it a new item.
                 var item = TitleRefs.Resolve(id, tc.PinnedItemRefs, tc);
                 if (item == null) continue;
-                foreach (var v in TitleRefs.WithVersions(item))
+                foreach (var v in TitleRefs.Picked(item))
                     if (have.Add(v.InternalId)) pinned.Add(v);
             }
             return pinned;

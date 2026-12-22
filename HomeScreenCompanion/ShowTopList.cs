@@ -467,6 +467,9 @@ namespace HomeScreenCompanion
             else if (copy is Episode)
             {
                 string? target = null;
+                // A show that left the list has no folder any more, but Emby keeps its episodes until
+                // the library is scanned: nothing to bring up to date (and nothing to log).
+                if (!File.Exists(copy.Path)) return false;
                 try { target = File.ReadAllText(copy.Path).Trim(); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
                 if (string.IsNullOrEmpty(target)) return false;
                 var original = findOriginalEpisode != null ? findOriginalEpisode(target!) : libraryManager.FindByPath(target, false);

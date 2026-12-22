@@ -5455,6 +5455,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             if (e.target.closest('.btnRunEntry')) {
                 var entryName = row.querySelector('.txtEntryLabel').value || row.querySelector('.txtTagName').value;
                 if (!entryName) { window.Dashboard.alert('Entry has no name or tag.'); return; }
+                var entryKey = runEntryKey(row);
                 var doRun = function () {
                     var view = row.closest('#HomeScreenCompanionConfigPage');
                     var btn = row.querySelector('.btnRunEntry');
@@ -5469,7 +5470,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     if (dotEl) { dotEl.className = 'status-dot running'; }
                     if (labelEl) labelEl.textContent = 'Running...';
                     if (view) setTimeout(function () { refreshStatus(view); }, 500); // live step (and 1 s polling) right away
-                    postRunEntry(entryName).then(function (result) {
+                    postRunEntry(entryKey).then(function (result) {
                         lbl.textContent = 'Run Group';
                         btn.disabled = false;
                         if (view) { invalidateTagTabs(view); refreshStatus(view); }
@@ -6128,6 +6129,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
 
     // Run Group of one source (its card's button, and Run all groups in folder).
+    // The source a Run Group is for, as the server finds it (HomeScreenCompanionTask.FindEntry): name and
+    // tag with a unit separator, so a source whose name is another source's tag is not run in its place.
+    function runEntryKey(row) {
+        return (row.querySelector('.txtEntryLabel').value || '').trim() + '\x1F' + (row.querySelector('.txtTagName').value || '').trim();
+    }
+
     function postRunEntry(entryName) {
         return fetch(window.ApiClient.getUrl('HomeScreenCompanion/RunEntry'), {
             method: 'POST',
@@ -6156,7 +6163,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             // Read after a possible save: new cards then have their saved names.
             var rows = folderRunRows(head);
             var jobs = rows.map(function (r) {
-                return { row: r, name: r.querySelector('.txtEntryLabel').value || r.querySelector('.txtTagName').value };
+                return { row: r, name: r.querySelector('.txtEntryLabel').value || r.querySelector('.txtTagName').value, key: runEntryKey(r) };
             });
             var btn = head.querySelector('.btnFolderRun'), lbl = btn.querySelector('.btnFolderRunLabel');
             var btnSaveEl = view.querySelector('.btn-save');
@@ -6191,7 +6198,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (!job.name) { skipped++; next(i + 1); return; }
                 var rb = job.row.querySelector('.btnRunEntry');
                 if (rb) rb.querySelector('.btnRunEntryLabel').textContent = 'Running…';
-                postRunEntry(job.name).then(function (result) {
+                postRunEntry(job.key).then(function (result) {
                     if (result.Queued) queued++;
                     else if (result.Success) done.push(job.name);
                     else failed.push(job.name + ': ' + (result.Message || 'failed'));
@@ -6714,13 +6721,30 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // ---- User groups (Settings > User groups, owner 2026-12-21) ----
     // Saved sets of users (Family, Kids …). Every list of user checkboxes gets a row "Add group:"
     // under Select only: a click ticks the group's users and leaves the other ticks alone, so groups
-    // add up; when all of them are ticked already the link is marked and a click unticks them.
+    // add up; when all of them are ticked already the link is marked and a click unticks them
+    // (not those also in another marked group, see userGroupKeptByOthers).
     // Only a shortcut: nothing remembers the group, so changing it later changes no source.
     // _userGroups is the list as Settings shows it now, saved or not.
     var _userGroups = [];
 
     function userGroupLinksHtml() {
         return '<div class="hsc-user-group-links" style="display:none;"></div>';
+    }
+
+    // Unticking a group leaves the users who are also in another ticked group (one with all its
+    // users ticked): the ticks show which groups are chosen (owner 2026-12-22). ids: the clicked
+    // group's user ids (lower case); gives { userId: name of the other group } for those kept.
+    function userGroupKeptByOthers(ids, boxes) {
+        var keep = {}, self = ids.join(',');
+        var all = boxes.filter(function (b) { return !b.disabled; });
+        _userGroups.forEach(function (g) {
+            var gIds = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
+            if (gIds.join(',') === self) return;
+            var gBoxes = all.filter(function (b) { return gIds.indexOf(String(b.value).toLowerCase()) >= 0; });
+            if (!gBoxes.length || !gBoxes.every(function (b) { return b.checked; })) return;
+            gBoxes.forEach(function (b) { var k = String(b.value).toLowerCase(); if (!keep[k]) keep[k] = g.Name || ''; });
+        });
+        return keep;
     }
 
     // Draws one "Add group:" row from _userGroups and the ticks in its list. A group with none of
@@ -6735,9 +6759,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var ids = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
             var mine = boxes.filter(function (b) { return !b.disabled && ids.indexOf(String(b.value).toLowerCase()) >= 0; });
             var on = mine.length > 0 && mine.every(function (b) { return b.checked; });
-            var who = mine.map(function (b) { return names[String(b.value).toLowerCase()] || b.dataset.name || ''; }).filter(Boolean).join(', ');
-            var title = !mine.length ? 'None of this group\'s users can be picked here'
-                : on ? 'All ticked: click to untick ' + who : 'Tick ' + who;
+            var nameOf = function (b) { return names[String(b.value).toLowerCase()] || b.dataset.name || ''; };
+            var who = mine.map(nameOf).filter(Boolean).join(', ');
+            var title = !mine.length ? 'None of this group\'s users can be picked here' : 'Tick ' + who;
+            if (on) {
+                var keep = userGroupKeptByOthers(ids, boxes);
+                var off = mine.filter(function (b) { return !keep[String(b.value).toLowerCase()]; }).map(nameOf).filter(Boolean);
+                var stays = mine.filter(function (b) { return keep[String(b.value).toLowerCase()]; })
+                    .map(function (b) { return nameOf(b) + ' (also in ' + keep[String(b.value).toLowerCase()] + ')'; });
+                title = 'All ticked: ' + (off.length ? 'click to untick ' + off.join(', ') : 'all are also in another ticked group') +
+                    (stays.length ? '. Stays ticked: ' + stays.join(', ') : '');
+            }
             return '<a href="#" class="hsc-user-group-link' + (on ? ' on' : '') + (mine.length ? '' : ' empty') + '" data-ids="' + escapeHtml(ids.join(',')) +
                 '" title="' + escapeHtml(title) + '">' + (on ? '<i class="md-icon">check</i>' : '') + escapeHtml(g.Name || '') + '</a>';
         }).join('');
@@ -6759,7 +6791,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var mine = boxes().filter(function (b) { return !b.disabled && ids.indexOf(String(b.value).toLowerCase()) >= 0; });
             if (!mine.length) return;
             var tick = !mine.every(function (b) { return b.checked; });
-            var flipped = mine.filter(function (b) { return b.checked !== tick; });
+            var keep = tick ? {} : userGroupKeptByOthers(ids, boxes());
+            var flipped = mine.filter(function (b) { return b.checked !== tick && !keep[String(b.value).toLowerCase()]; });
             flipped.forEach(function (b) { b.checked = tick; });
             if (flipped.length) flipped[flipped.length - 1].dispatchEvent(new Event('change', { bubbles: true }));
             renderUserGroupLinks(el);
@@ -7068,10 +7101,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '</select>' +
             '<div class="hsc-pos-row-wrap" style="margin-top:8px;' + (mode === 'before' || mode === 'after' ? '' : 'display:none;') + '">' +
             '<label' + lbl + '>Row</label>' +
+            '<div class="hsc-pos-ref" style="display:none;"><span>Rows as on the home screen of</span>' +
+            '<select class="hsc-pos-ref-user" aria-label="User whose home screen rows are listed"></select>' +
+            '<span class="hsc-pos-ref-note"></span></div>' +
             '<select is="emby-select" class="hsc-pos-row" style="width:100%;">' +
             '<option value=""' + (key ? '' : ' selected') + '>— Choose a row —</option>' +
             (key ? '<option value="' + escapeHtml(key) + '" selected>' + escapeHtml(hsePositionKeyLabel(key)) + '</option>' : '') +
-            '</select></div>' +
+            '</select>' +
+            '</div>' +
             (desc ? '<div class="fieldDescription">' + desc + '</div>' : '') +
             '</div>';
     }
@@ -7140,39 +7177,110 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         return any;
     }
 
-    // Lists the rows on the user's home screen as choices for Before / After (the row being placed
-    // left out: ownName, its title). The saved choice stays when the list cannot be loaded.
-    function fillPositionRows(root, userId, ownName) {
-        var sel = root && root.querySelector('.hsc-pos-field .hsc-pos-row');
-        if (!sel || !userId) return;
-        var headers = {};
-        var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
-        if (token) headers['X-Emby-Token'] = token;
-        fetch(window.ApiClient.getUrl('HomeScreenCompanion/Hsc/UserSections', { UserId: userId }), { headers: headers })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                var own = typeof ownName === 'function' ? ownName() : ownName;
-                own = (own || '').trim().toLowerCase();
-                var current = sel.value;
-                var rotating = (data && data.RotatingKeys) || {}, ownRow = ownTrackedRowId(root, userId);
-                ((data && data.Sections) || []).forEach(function (s, i) {
-                    if (ownRow && s.Id === ownRow) return;
-                    var rotatingKey = rotating[s.Id];
-                    var key = rotatingKey || hseSectionKey(s);
-                    if (own && key === 'name:' + own) return;
-                    // A row with a hidden title (one space) has no name to show.
-                    var label = rotatingKey ? hsePositionKeyLabel(rotatingKey)
-                        : stripInactive(s.CustomName || '').trim() || (s.Name || '').trim()
-                          || ((s.CustomName ? '(no title) ' : '') + (s.SectionType || ('Row ' + (i + 1))));
-                    var existing = Array.from(sel.options).find(function (o) { return o.value === key; });
-                    if (existing) { existing.textContent = label; return; }
-                    var o = document.createElement('option');
-                    o.value = key; o.textContent = label;
-                    sel.appendChild(o);
+    // Lists the rows on one user's home screen, in that user's order, as choices for Before / After
+    // (the row being placed left out: ownName, its title). Which user is picked under the list,
+    // "Rows as on the home screen of …" (owner 2026-12-22, it was always the first selected user,
+    // so the list was empty when that user had no rows). At first: the logged-in user when they
+    // are selected or no one is, else the first selected user. The user picked here is remembered
+    // in this browser (owner 2026-12-23) and comes first next time, on every card and dialog, as
+    // long as that user still exists. Only a view, not in the config: Position keeps the row's key,
+    // which works for every user. The saved choice stays when the list cannot be loaded, and is
+    // kept (marked) when that user does not have it.
+    var POS_REF_USER_KEY = 'HomeScreenCompanion_PositionRefUser';
+    function fillPositionRows(root, selectedIds, ownName) {
+        var f = root && root.querySelector('.hsc-pos-field');
+        var sel = f && f.querySelector('.hsc-pos-row');
+        if (!sel) return;
+        var ref = f.querySelector('.hsc-pos-ref-user'), refBox = f.querySelector('.hsc-pos-ref');
+        var note = f.querySelector('.hsc-pos-ref-note');
+        function norm(id) { return String(id || '').replace(/-/g, '').toLowerCase(); }
+        var picked = (selectedIds || []).filter(Boolean).map(norm);
+        var me = '';
+        try { me = norm(window.ApiClient.getCurrentUserId()); } catch (e) { }
+        var loads = 0;
+
+        function load(userId) {
+            var mine = ++loads;
+            var headers = {};
+            var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
+            if (token) headers['X-Emby-Token'] = token;
+            fetch(window.ApiClient.getUrl('HomeScreenCompanion/Hsc/UserSections', { UserId: userId }), { headers: headers })
+                .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                .then(function (data) {
+                    if (mine !== loads) return; // another user was picked meanwhile
+                    var own = typeof ownName === 'function' ? ownName() : ownName;
+                    own = (own || '').trim().toLowerCase();
+                    var current = sel.value;
+                    var curOpt = current ? Array.from(sel.options).find(function (o) { return o.value === current; }) : null;
+                    var curLabel = curOpt ? (curOpt.dataset.base || curOpt.textContent) : '';
+                    while (sel.options.length > 1) sel.remove(1); // keeps "— Choose a row —"
+                    var rotating = (data && data.RotatingKeys) || {}, ownRow = ownTrackedRowId(root, userId), n = 0;
+                    ((data && data.Sections) || []).forEach(function (s, i) {
+                        if (ownRow && s.Id === ownRow) return;
+                        var rotatingKey = rotating[s.Id];
+                        var key = rotatingKey || hseSectionKey(s);
+                        if (own && key === 'name:' + own) return;
+                        if (Array.from(sel.options).some(function (o) { return o.value === key; })) return;
+                        // A row with a hidden title (one space) has no name to show.
+                        var label = rotatingKey ? hsePositionKeyLabel(rotatingKey)
+                            : stripInactive(s.CustomName || '').trim() || (s.Name || '').trim()
+                              || ((s.CustomName ? '(no title) ' : '') + (s.SectionType || ('Row ' + (i + 1))));
+                        var o = document.createElement('option');
+                        o.value = key; o.textContent = label;
+                        sel.appendChild(o);
+                        n++;
+                    });
+                    if (current && !Array.from(sel.options).some(function (o) { return o.value === current; })) {
+                        var keep = document.createElement('option');
+                        keep.value = current;
+                        keep.dataset.base = curLabel || hsePositionKeyLabel(current);
+                        keep.textContent = keep.dataset.base + ' (not on this home screen)';
+                        sel.appendChild(keep);
+                    }
+                    sel.value = current;
+                    if (note) {
+                        note.textContent = n ? '' : 'No rows here: pick another user.';
+                        note.classList.toggle('warn', !n);
+                    }
+                })
+                .catch(function () {
+                    // The saved choice stays; Bottom and Top still work.
+                    if (mine !== loads || !note) return;
+                    note.textContent = 'Could not load the rows.';
+                    note.classList.add('warn');
                 });
-                sel.value = current;
-            })
-            .catch(function () { /* the saved choice stays; Bottom and Top still work */ });
+        }
+
+        getHseUsers().catch(function () { return []; }).then(function (users) {
+            users = users || [];
+            if (!users.length || !ref) {
+                var fallback = picked[0] || me;
+                if (fallback) load(fallback);
+                return;
+            }
+            var known = users.map(function (u) { return norm(u.Id); });
+            var first = picked.filter(function (id) { return known.indexOf(id) >= 0; })[0];
+            var meOk = me && known.indexOf(me) >= 0;
+            var start = meOk && (!first || picked.indexOf(me) >= 0) ? me : (first || known[0]);
+            var remembered = '';
+            try { remembered = norm(localStorage.getItem(POS_REF_USER_KEY)); } catch (e) { }
+            if (remembered && known.indexOf(remembered) >= 0) start = remembered;
+            ref.innerHTML = users.map(function (u) {
+                return '<option value="' + escapeHtml(u.Id) + '"' + (norm(u.Id) === start ? ' selected' : '') + '>' +
+                    escapeHtml(u.Name) + (u.IsDisabled ? ' (disabled)' : '') + '</option>';
+            }).join('');
+            if (refBox) refBox.style.display = '';
+            if (!ref.dataset.wired) {
+                ref.dataset.wired = '1';
+                // Not a setting: kept from the card's change listeners (dirty check, draft).
+                ref.addEventListener('change', function (e) {
+                    e.stopPropagation();
+                    try { localStorage.setItem(POS_REF_USER_KEY, ref.value); } catch (x) { }
+                    load(ref.value);
+                });
+            }
+            load(ref.value);
+        });
     }
 
     function buildHomeSectionFormHtml(savedSettings, defaultSectionType, defaultName, tagEnabled, collEnabled, libraryOptions, savedLibraryId, allLibraries, plEnabled) {
@@ -7235,10 +7343,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var hideTitle = s._hideTitle === 'true';
         html += '<div style="margin-bottom:12px;"><input is="emby-input" type="text" class="hse-field-str" data-field="CustomName" label="Custom Title" value="' + customName + '" placeholder="' + customNamePlaceholder + '"' + (hideTitle ? ' disabled' : '') + '/><div class="fieldDescription hsc-rot-only"><code>{name}</code> becomes the name of what the row shows, e.g. <code>Now Showing: {name}</code>. Leave it empty for just the name.</div></div>';
         // Written to Emby as a title of one space, which Emby's apps show as no title.
-        html += '<div class="checkboxContainer hsc-adv" data-adv="check" style="margin:-4px 0 12px;"><label><input is="emby-checkbox" type="checkbox" class="chkHseHideTitle" data-field="_hideTitle"' + (hideTitle ? ' checked' : '') + '/><span>Hide row title' + ADV_BADGE + '</span></label>' +
+        html += '<div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check" style="margin:-4px 0 12px;"><label><input is="emby-checkbox" type="checkbox" class="chkHseHideTitle" data-field="_hideTitle"' + (hideTitle ? ' checked' : '') + '/><span>Hide row title' + ADV_BADGE + '</span></label>' +
             '<div class="fieldDescription">The row is shown without a title on the home screen. Tested in Emby\'s web app; other Emby apps may still show a title.</div></div>';
 
-        // Where the row goes. The Row list is the first selected user's rows (filled in by
+        // Where the row goes. The Row list is one user's rows, picked above it (filled in by
         // fillPositionRows); the saved choice is shown until that list has loaded.
         html += '<div style="margin-bottom:12px;">' + positionFieldHtml(s._position || '', ' data-field="_position"', '', HSC_POSITION_DESC) + '</div>';
 
@@ -7586,7 +7694,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     if (t) t.disabled = hideChk.checked;
                 });
                 refreshAdvanced(tab);
-                fillPositionRows(tab, savedUserIds[0] || ((users || [])[0] || {}).Id, function () {
+                fillPositionRows(tab, savedUserIds, function () {
                     var nameEl = tab.querySelector('[data-field="CustomName"]');
                     return (nameEl && (nameEl.value || nameEl.placeholder)) || '';
                 });
@@ -12648,7 +12756,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             initBadgePicker(modal, tagName);
             wireUserMultiSelect(modal);
             wirePositionField(modal);
-            fillPositionRows(modal, ((preset && preset.userIds) || [])[0] || ((users || [])[0] || {}).Id, function () {
+            fillPositionRows(modal, (preset && preset.userIds) || [], function () {
                 var el = modal.querySelector('.tlm-custom-name');
                 return (el && (el.value || el.placeholder)) || '';
             });
@@ -12891,7 +12999,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             wireManualTopListLibs(modal, topListLibs, isShows, tok, function (list) { allMovies = list; });
             wirePositionField(modal);
             refreshAdvanced(modal);
-            fillPositionRows(modal, presetUserIds[0] || ((users || [])[0] || {}).Id, function () {
+            fillPositionRows(modal, presetUserIds, function () {
                 return (modal.querySelector('.mtlCustomName') || {}).value || (modal.querySelector('.mtlListName') || {}).value || '';
             });
 
@@ -15943,6 +16051,21 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#btnCloseBugReport').addEventListener('click', () => bugOverlay.classList.remove('modal-visible'));
                 bugOverlay.addEventListener('click', e => { if (e.target === bugOverlay) bugOverlay.classList.remove('modal-visible'); });
 
+                // Esc closes the guide, the logs and the bug report as it does the other popups: not while
+                // a popup opened on top of them is open (that one closes first), and in the guide's search
+                // box the first Esc clears the search (its own handler stops the key).
+                document.addEventListener('keydown', function (e) {
+                    if ((e.key !== 'Escape' && e.key !== 'Esc') || e.repeat || view !== _activeView || view.classList.contains('hide')) return;
+                    var open = [bugOverlay, logOverlay, helpOverlay].filter(function (o) { return o.classList.contains('modal-visible'); });
+                    if (!open.length || document.querySelectorAll('.modal-backdrop.modal-visible').length > open.length || _tour) return;
+                    for (var el = document.body.lastElementChild; el; el = el.previousElementSibling) {
+                        var s = el.style;
+                        if (s && s.position === 'fixed' && (+s.zIndex || 0) >= 9999 && el.getClientRects().length) return;
+                    }
+                    if (open.indexOf(logOverlay) >= 0) _logTab = null;
+                    open.forEach(function (o) { o.classList.remove('modal-visible'); });
+                });
+
                 var miHelpOverlay = view.querySelector('#miHelpModalOverlay');
                 view.querySelector('#btnCloseMiHelp').addEventListener('click', () => miHelpOverlay.classList.remove('modal-visible'));
                 miHelpOverlay.addEventListener('click', e => { if (e.target === miHelpOverlay) miHelpOverlay.classList.remove('modal-visible'); });
@@ -16417,7 +16540,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 }
                 var ugName = _ugNoName[0].querySelector('.txtUserGroupName');
                 if (ugName) { ugName.scrollIntoView({ block: 'center' }); ugName.focus(); }
-                window.Dashboard.alert('Not saved: ' + (_ugNoName.length === 1 ? 'a user group has' : _ugNoName.length + ' user groups have') + ' no name. Fill in Group name under Settings, or delete the group.');
+                window.Dashboard.alert('Not saved: ' + (_ugNoName.length === 1 ? 'a user group has' : _ugNoName.length + ' user groups have') + ' no name. Fill in Group name under Settings → User groups, or delete the group.');
                 return;
             }
 
@@ -16692,7 +16815,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     fetch(applyUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok },
-                        body: JSON.stringify({ TagName: tc.Name || tc.Tag })
+                        body: JSON.stringify({ TagName: (tc.Name || '').trim() + '\x1F' + (tc.Tag || '').trim() })
                     }).then(function(r) { return r.json(); }).then(function(res) {
                         console.log('[HSC] ApplyTagHomeSections', tc.Name || tc.Tag, res);
                     }).catch(function(e) { console.warn('[HSC] ApplyTagHomeSections failed', tc.Name || tc.Tag, e); });
@@ -17031,7 +17154,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             btn.addEventListener('click', function () {
                 var target = this.getAttribute('data-page-tab');
                 var wasDirty = hasDirtyState();
-                if (wasDirty && !confirm('You have unsaved changes. Leave this tab and discard changes?')) return;
+                // A restored draft is discarded too (owner 2026-12-23), but the question says so.
+                var draftBar = view.querySelector('.hsc-draft-bar');
+                var restored = draftBar && draftBar.style.display !== 'none';
+                if (wasDirty && !confirm(restored
+                    ? 'You have unsaved changes from last time. If you continue, they are discarded. Leave this tab anyway?'
+                    : 'You have unsaved changes. Leave this tab and discard changes?')) return;
                 if (wasDirty) { writeLeaveState(null); hideDraftBar(); loadConfig(); }
                 showPageTab(target);
             });

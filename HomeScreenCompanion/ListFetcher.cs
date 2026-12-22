@@ -415,8 +415,13 @@ namespace HomeScreenCompanion
                             useV3 = false;
                         }
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        // v4 already read the earlier pages: v3 pages the list differently, so a later
+                        // v4 page that fails is a failed page like any other (Preserve keeps the titles),
+                        // not a list that ends there.
+                        if (!useV3) return PageFailed(all, page, ex, cancellationToken);
                         useV4 = false;
                     }
                 }
@@ -616,7 +621,7 @@ namespace HomeScreenCompanion
 
             // The IMDb ids of TMDb-only entries are asked 20 at a time, in list order, so a Max that
             // counts hits stops asking once it has them.
-            int ambiguous = 0;
+            int ambiguous = 0, unanswered = 0;
             var result = new List<ExternalItemDto>();
             try
             {
@@ -624,11 +629,12 @@ namespace HomeScreenCompanion
                 {
                     var chunk = all.Skip(start).Take(20).ToList();
                     var told = await Task.WhenAll(chunk.Where(i => string.IsNullOrEmpty(i.Imdb) && !string.IsNullOrEmpty(i.Tmdb))
-                        .Select(async i => (Item: i, Ok: await FillImdbFromTmdb(i, tmdbApiKey, cancellationToken))));
+                        .Select(async i => (Item: i, Outcome: await FillImdbFromTmdb(i, tmdbApiKey, cancellationToken))));
                     // Left out for good: not tagged, and not on the Missing titles or their export either
                     // (they would take the TMDb id as a film).
-                    var leftOut = new HashSet<ExternalItemDto>(told.Where(x => !x.Ok).Select(x => x.Item));
-                    ambiguous += leftOut.Count;
+                    var leftOut = new HashSet<ExternalItemDto>(told.Where(x => x.Outcome != TmdbOnly.Kept).Select(x => x.Item));
+                    ambiguous += told.Count(x => x.Outcome == TmdbOnly.Ambiguous);
+                    unanswered += told.Count(x => x.Outcome == TmdbOnly.Unanswered);
                     foreach (var dto in chunk)
                     {
                         if (leftOut.Contains(dto)) continue;
@@ -640,11 +646,17 @@ namespace HomeScreenCompanion
             }
             finally
             {
+                var notes = new List<string>();
                 if (ambiguous > 0)
-                    LastNote = $"{RunLog.Plural(ambiguous, "entry", "entries")} with a TMDb id only and no type left out: TMDb has a movie and a show with that id, "
-                        + "and the list's title and year did not tell which one it means. Give the entries a type (\"type\": \"movie\" or \"show\")";
+                    notes.Add($"{RunLog.Plural(ambiguous, "entry", "entries")} with a TMDb id only and no type left out: TMDb has a movie and a show with that id, "
+                        + "and the list's title and year did not tell which one it means. Give the entries a type (\"type\": \"movie\" or \"show\")");
+                // Not answered (timeout, rate limit, key): not known to be a film, so not taken as one (PR #35).
+                if (unanswered > 0)
+                    notes.Add($"{RunLog.Plural(unanswered, "entry", "entries")} with a TMDb id only and no type left out: TMDb did not answer whether "
+                        + "the id is a movie or a show. They are asked again next run; a type in the list (\"type\": \"movie\" or \"show\") avoids it");
+                if (notes.Count > 0) LastNote = string.Join("; ", notes);
                 // Nothing left: why, as the error of an unreadable list (Preserve keeps the last good one).
-                if (ambiguous > 0 && result.Count == 0) LastError = LastNote;
+                if (notes.Count > 0 && result.Count == 0) LastError = LastNote;
             }
         }
 
@@ -688,8 +700,11 @@ namespace HomeScreenCompanion
         // asked; when only one exists it is taken, when both do the one whose title (2 points) and year
         // (1 point) agree better with the list's own is taken. A tie (also: the list gives neither) is
         // left out, so a list of shows never tags the film that has the same number.
-        // False when the entry was left out for that reason (said in LastNote); true otherwise.
-        private async Task<bool> FillImdbFromTmdb(ExternalItemDto dto, string apiKey, CancellationToken cancellationToken)
+        // Ambiguous when the entry was left out for that reason, Unanswered when TMDb did not answer
+        // (not "not found") so the type is not known: left out too (both said in LastNote).
+        private enum TmdbOnly { Kept, Ambiguous, Unanswered }
+
+        private async Task<TmdbOnly> FillImdbFromTmdb(ExternalItemDto dto, string apiKey, CancellationToken cancellationToken)
         {
             var key = apiKey.Trim();
             if (dto.Type == "show" || dto.Type == "movie")
@@ -701,18 +716,26 @@ namespace HomeScreenCompanion
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch { }
-                return true;
+                return TmdbOnly.Kept;
             }
 
+            bool unanswered = false;
             async Task<TmdbTitleWithIds?> Ask(string kind)
             {
                 try { return await MissingTitles.TmdbGet<TmdbTitleWithIds>($"{kind}/{dto.Tmdb}?append_to_response=external_ids", key, _httpClient, _jsonSerializer, cancellationToken); }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch { return null; }   // not found (404) or not answered: as if there were none
+                catch (Exception ex)
+                {
+                    // Not found (404): there is none. Anything else (timeout, 429, a wrong key): not known.
+                    if (StatusCode(ex) != 404) unanswered = true;
+                    return null;
+                }
             }
             var movie = await Ask("movie");
             var show = await Ask("tv");
-            if (movie == null && show == null) return true;   // TMDb knows neither: the entry stays without an IMDb id
+            if (unanswered) return TmdbOnly.Unanswered;
+            // TMDb knows neither: the entry stays without an IMDb id or a type (the Missing titles leave it out).
+            if (movie == null && show == null) return TmdbOnly.Kept;
 
             // The list gave a title of its own (else Name is the "TMDb <id>" stand-in, see FromJsonListItem).
             bool hasTitle = !string.Equals(dto.Name, "TMDb " + dto.Tmdb, StringComparison.Ordinal);
@@ -738,11 +761,11 @@ namespace HomeScreenCompanion
             else if (show == null) { pick = movie; pickShow = false; }
             else if (movieScore > showScore) { pick = movie; pickShow = false; }
             else if (showScore > movieScore) { pick = show; pickShow = true; }
-            else return false;   // cannot be told apart: left out
+            else return TmdbOnly.Ambiguous;   // cannot be told apart: left out
 
             if (!string.IsNullOrEmpty(pick!.external_ids?.imdb_id)) dto.Imdb = pick.external_ids!.imdb_id!;
             dto.Type = pickShow ? "show" : "movie";
-            return true;
+            return TmdbOnly.Kept;
         }
 
         private async Task<List<ExternalItemDto>> FetchTrakt(string rawUrl, string clientId, int limit, CancellationToken cancellationToken)
