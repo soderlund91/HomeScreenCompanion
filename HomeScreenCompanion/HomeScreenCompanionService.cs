@@ -4693,6 +4693,8 @@ public class HomeScreenCompanionService : IService
                 if (response.Applied.Count == 0)
                     return Fail(response, "Nothing selected to restore, or the selected sections are not present in the file.");
 
+                // The rows and playlists made since the backup stay tracked (RestoredTracking).
+                RestoredTracking.Keep(tagsBefore, listsBefore, config, id => IsKnownUser(knownUsers, id));
                 // As a settings save does: each source with Top-List on has its list (one the backup
                 // lacks gets the library and rows it has here), and a list whose source is gone or
                 // switched off is queued for removal. A list whose source the restore left out is kept.
