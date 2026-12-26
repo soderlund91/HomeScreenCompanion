@@ -9377,7 +9377,7 @@ namespace HomeScreenCompanion
                 bool own = tlLib != null && long.TryParse(tlLib.ItemId, out tlLibId);
                 if (own)
                 {
-                    RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib!.Name, RankedCollections.MovieTypes, "Top-list library", _log);
+                    RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib!.Name, RankedCollections.MovieTypes, "Top-list library", _log, excludeFromSearch: true);
                     TopListCopies.Begin(folderPath);
                 }
                 try
@@ -9653,7 +9653,7 @@ namespace HomeScreenCompanion
 
                     var tlLib = RankedCollections.LibraryFor(_libraryManager, folderPath);
                     if (tlLib != null && long.TryParse(tlLib.ItemId, out var tlLibId))
-                        RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib.Name, RankedCollections.ShowTypes, "Top-list library", _log);
+                        RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib.Name, RankedCollections.ShowTypes, "Top-list library", _log, excludeFromSearch: true);
                     int changesBefore = ShowTopList.Changes;
                     var count = ShowTopList.WriteFolder(folderPath, series, badgeStyle,
                         _libraryManager, _jsonSerializer, _httpClient, _providerManager, _fileSystem, m => _log.Warn(m),

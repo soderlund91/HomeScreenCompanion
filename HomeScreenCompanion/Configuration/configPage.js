@@ -11628,12 +11628,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             // A list's library only holds copies the plugin makes complete (nfo + images; a movie
             // copy also takes its film's text, media info and cast), so it needs no online
             // metadata, and HSC refreshes it after writing, so Emby does not watch its folder
-            // (SourceTopLists.LibraryOptionsFor makes the same). A show list stays out of search,
-            // where every show would otherwise appear twice.
+            // (SourceTopLists.LibraryOptionsFor makes the same). A list (movies and shows) stays
+            // out of global search, where its copies would otherwise appear next to their titles.
             var libraryOptions = {
                 EnableInternetProviders: false,
                 EnableRealtimeMonitor: false,
-                ExcludeFromSearch: isShows,
+                ExcludeFromSearch: true,
                 TypeOptions: (isShows ? ['Series', 'Season', 'Episode'] : ['Movie']).map(function (t) {
                     return { Type: t, MetadataFetchers: ['Nfo'], MetadataFetcherOrder: ['Nfo'], ImageFetchers: [], ImageFetcherOrder: [] };
                 })

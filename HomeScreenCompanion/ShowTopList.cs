@@ -537,6 +537,14 @@ namespace HomeScreenCompanion
             if (copy.ProductionYear != original.ProductionYear) { copy.ProductionYear = original.ProductionYear; changed = true; }
             if (copy.CommunityRating != original.CommunityRating) { copy.CommunityRating = original.CommunityRating; changed = true; }
             if (copy.OfficialRating != original.OfficialRating) { copy.OfficialRating = original.OfficialRating; changed = true; }
+            // The trailer button on the details page: the copy's library fetches nothing online,
+            // so it gets the title's trailer links (TMDb's YouTube links) from the original.
+            var trailers = original.RemoteTrailers ?? Array.Empty<string>();
+            if (!(copy.RemoteTrailers ?? Array.Empty<string>()).SequenceEqual(trailers))
+            {
+                copy.RemoteTrailers = trailers.ToArray();
+                changed = true;
+            }
             // Emby does not probe a .strm during a scan, and without a runtime a stopped episode
             // is marked played instead of getting a resume point.
             if ((original.RunTimeTicks ?? 0) > 0 && copy.RunTimeTicks != original.RunTimeTicks) { copy.RunTimeTicks = original.RunTimeTicks; changed = true; }

@@ -643,7 +643,11 @@ namespace HomeScreenCompanion
         private static void UseLocalMetadataOnly(ILibraryManager libraryManager, long libInternalId, string? libName, RunLog log) =>
             UseHscLibraryOptions(libraryManager, libInternalId, libName, MovieTypes, "Ranked library", log);
 
-        internal static void UseHscLibraryOptions(ILibraryManager libraryManager, long libInternalId, string? libName, string[] typeNames, string label, RunLog log)
+        // excludeFromSearch: a top-list library (movies and shows) also stays out of Emby's global
+        // search, where its copies would otherwise appear next to their titles. A ranked library
+        // is left as it is.
+        internal static void UseHscLibraryOptions(ILibraryManager libraryManager, long libInternalId, string? libName, string[] typeNames, string label, RunLog log,
+            bool excludeFromSearch = false)
         {
             try
             {
@@ -666,16 +670,19 @@ namespace HomeScreenCompanion
                     fetchers = true;
                 }
                 bool monitor = options.EnableRealtimeMonitor;
-                if (!fetchers && !monitor) return;
+                bool search = excludeFromSearch && !options.ExcludeFromSearch;
+                if (!fetchers && !monitor && !search) return;
                 options.TypeOptions = types.ToArray();
                 options.EnableRealtimeMonitor = false;
+                if (search) options.ExcludeFromSearch = true;
                 folder.UpdateLibraryOptions(options);
                 var what = new List<string>();
                 if (fetchers) what.Add("no longer fetches metadata and images online (the copies take them from their films)");
                 if (monitor) what.Add("no longer watched for file changes (HSC refreshes it after writing)");
+                if (search) what.Add("now excluded from global search (its copies would appear next to their titles)");
                 log.Info($"    {label} '{libName}': {string.Join("; ", what)}");
             }
-            catch (Exception ex) { log.Warn($"{label} '{libName}': its metadata settings could not be updated: {ex.Message}"); }
+            catch (Exception ex) { log.Warn($"{label} '{libName}': its library settings could not be updated: {ex.Message}"); }
         }
 
         private static readonly ImageType[] CopyImageTypes = { ImageType.Primary, ImageType.Backdrop, ImageType.Logo, ImageType.Thumb };

@@ -636,12 +636,13 @@ namespace HomeScreenCompanion
         // Same options the Top-Lists tab uses (configPage.js executeTopListCreationSteps): a list
         // holds copies the plugin makes complete (nfo, images, and for movies the film's text,
         // media info and cast), so it needs no online metadata; HSC refreshes it after writing,
-        // so Emby does not watch its folder (see RankedCollections.UseHscLibraryOptions). A show
-        // list stays out of search, where every show would otherwise appear twice.
+        // so Emby does not watch its folder (see RankedCollections.UseHscLibraryOptions). A list
+        // (movies and shows) stays out of global search, where its copies would otherwise appear
+        // next to their titles.
         private static LibraryOptions LibraryOptionsFor(string folder, bool shows) => new LibraryOptions
         {
             PathInfos = new[] { new MediaPathInfo { Path = folder } },
-            ExcludeFromSearch = shows,
+            ExcludeFromSearch = true,
             EnableRealtimeMonitor = false,
             TypeOptions = (shows ? RankedCollections.ShowTypes : RankedCollections.MovieTypes).Select(t => new TypeOptions
             {
