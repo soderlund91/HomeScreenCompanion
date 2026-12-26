@@ -2196,6 +2196,7 @@ namespace HomeScreenCompanion
             }
             else
             {
+                UseTopListLibraryOptions(Path.Combine(Plugin.Instance!.DataFolderPath, "toplists", SanitizeTopListFolderName(tl.TagName)));
                 var (ok, msg) = rebuildManual(tl);
                 if (ok) _log.Ok($"Top-list '{tl.TagName}': {msg}");
                 else { errors++; _log.Error($"Top-list '{tl.TagName}' failed — {msg}"); }
@@ -9286,7 +9287,7 @@ namespace HomeScreenCompanion
                 if (string.IsNullOrWhiteSpace(tl.TagName)) continue;
                 if (onlyTag != null && !string.Equals(tl.TagName, onlyTag, StringComparison.OrdinalIgnoreCase)) continue;
                 if (ShowTopList.IsShows(tl)) continue;
-                if (!managedTagNames.Contains(tl.TagName)) continue;
+                if (!managedTagNames.Contains(tl.TagName)) { SyncManualMovieCopies(tl, topListsPath, origLookup, cancellationToken); continue; }
 
                 var sanitized = SanitizeTopListFolderName(tl.TagName);
                 var folderPath = Path.Combine(topListsPath, sanitized);
@@ -9589,6 +9590,46 @@ namespace HomeScreenCompanion
                 else _libraryMonitor?.ReportFileSystemChanged(folderPath);
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+        }
+
+        // A manual movie list: its files, titles and order are the page's (PrepareManualFolder) and are
+        // left as they are. Its library gets the options every list's library has, and the copies Emby
+        // has get their film's details, as a source list's copies (one that is right costs reads only).
+        private void SyncManualMovieCopies(TopListHomeSection tl, string topListsPath, Dictionary<string, BaseItem> origLookup, CancellationToken cancellationToken)
+        {
+            var folderPath = Path.Combine(topListsPath, SanitizeTopListFolderName(tl.TagName));
+            if (!UseTopListLibraryOptions(folderPath)) return;
+            int writes = 0;
+            TopListCopies.Begin(folderPath);
+            try
+            {
+                foreach (var li in TopListCopiesIn(folderPath))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var film = TopListCopies.FilmOf(li, _libraryManager);
+                    if (film == null || !TopListCollectionMirror.IsOriginal(film)) continue;
+                    // Merged with the same film as a source list's copy (see SyncTopListFolders).
+                    var imdb = li.GetProviderId("Imdb");
+                    var mergeWith = !BestCopy.Enabled && !string.IsNullOrEmpty(imdb) && origLookup.TryGetValue(imdb, out var orig) ? orig : film;
+                    int n = TopListCopies.Prepare(li, film, mergeWith, null, false,
+                        _libraryManager, _providerManager, _fileSystem, m => _log.Warn(m), m => _log.Debug(m), cancellationToken);
+                    writes += n;
+                    if (n > 0) GentleMode.Wrote(cancellationToken, n);
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { _log.Warn($"Top-list '{tl.TagName}': its copies could not be brought in line with their films: {ex.Message}"); }
+            finally { TopListCopies.End(folderPath); }
+            if (writes > 0) _log.Debug($"  Top-list '{tl.TagName}': copies brought in line with their films ({RunLog.Plural(writes, "write")})");
+        }
+
+        // The options of a movie list's library (RankedCollections.UseHscLibraryOptions); false when it has none.
+        private bool UseTopListLibraryOptions(string folderPath)
+        {
+            var lib = RankedCollections.LibraryFor(_libraryManager, folderPath);
+            if (lib == null || !long.TryParse(lib.ItemId, out var libId)) return false;
+            RankedCollections.UseHscLibraryOptions(_libraryManager, libId, lib.Name, RankedCollections.MovieTypes, "Top-list library", _log, excludeFromSearch: true);
+            return true;
         }
 
         // The movie copies Emby has indexed in a top-list folder.

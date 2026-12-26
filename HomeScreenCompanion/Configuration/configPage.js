@@ -6131,8 +6131,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // Run Group of one source (its card's button, and Run all groups in folder).
     // The source a Run Group is for, as the server finds it (HomeScreenCompanionTask.FindEntry): name and
     // tag with a unit separator, so a source whose name is another source's tag is not run in its place.
+    // An empty Tag Name is saved as the name (rowToFlatTags) and stays empty on the page until it is loaded again.
     function runEntryKey(row) {
-        return (row.querySelector('.txtEntryLabel').value || '').trim() + '\x1F' + (row.querySelector('.txtTagName').value || '').trim();
+        var name = row.querySelector('.txtEntryLabel').value || '';
+        return name.trim() + '\x1F' + (row.querySelector('.txtTagName').value || name).trim();
     }
 
     function postRunEntry(entryName) {
@@ -7178,7 +7180,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
 
     // Lists the rows on one user's home screen, in that user's order, as choices for Before / After
-    // (the row being placed left out: ownName, its title). Which user is picked under the list,
+    // (the row being placed left out: ownName, its title). Which user is picked above the list,
     // "Rows as on the home screen of …" (owner 2026-12-22, it was always the first selected user,
     // so the list was empty when that user had no rows). At first: the logged-in user when they
     // are selected or no one is, else the first selected user. The user picked here is remembered
