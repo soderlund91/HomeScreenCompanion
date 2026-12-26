@@ -43,7 +43,38 @@ namespace HomeScreenCompanion
         // Not listed in Emby's Scheduled Tasks (the schedule clock: it only starts the Tag & Collection Sync when a schedule starts or ends). It still runs on its triggers.
         public bool IsHidden => true;
         public bool IsEnabled => true;
-        public bool IsLogged => true;
+        // Not logged: Emby saves a logged task's result in library.db after every run, a disk write every
+        // 15 minutes that kept a NAS's disks awake (issue #58). See StartFirstCheck for what follows.
+        public bool IsLogged => false;
+
+        /// <summary>
+        /// Called once at server start. Without a saved result (a new install: this task no longer saves
+        /// one) Emby waits an hour before the first run of an interval task, so a schedule could switch an
+        /// hour late. Then the first check is started here, and the trigger is set again when it is done:
+        /// its interval counts from that check. With an old saved result Emby runs the task a minute after
+        /// the start by itself.
+        /// </summary>
+        internal static Timer? StartFirstCheck(ITaskManager taskManager)
+        {
+            return new Timer(_ =>
+            {
+                try
+                {
+                    var worker = taskManager.ScheduledTasks.FirstOrDefault(w => w.ScheduledTask is ScheduleSwitchTask);
+                    if (worker == null || worker.LastExecutionResult != null || (worker.Triggers?.Length ?? 0) == 0) return;
+                    EventHandler<TaskCompletionEventArgs>? done = null;
+                    done = (s, e) =>
+                    {
+                        if (!(e.Task?.ScheduledTask is ScheduleSwitchTask)) return;
+                        taskManager.TaskCompleted -= done;
+                        try { worker.ReloadTriggerEvents(); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+                    };
+                    taskManager.TaskCompleted += done;
+                    taskManager.QueueScheduledTask<ScheduleSwitchTask>();
+                }
+                catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            }, null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+        }
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
         {

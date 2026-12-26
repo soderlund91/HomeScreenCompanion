@@ -32,6 +32,7 @@ namespace HomeScreenCompanion
         private readonly IUserDataManager _userDataManager;
         private readonly IUserManager _userManager;
         private NewLibraryWatcher? _libraryWatcher;
+        private Timer? _firstScheduleCheck;
 
         private readonly object _strmLock = new object();
         // Keyed by InternalId, not Id: Emby derives the Guid from the path, so a top-list entry that
@@ -97,6 +98,7 @@ namespace HomeScreenCompanion
             // A library created in Emby later runs the Top-list section sync by itself.
             _libraryWatcher = new NewLibraryWatcher(_libraryManager, _taskManager, _jsonSerializer, _logger, Plugin.Instance.DataFolderPath);
             _libraryWatcher.Start();
+            _firstScheduleCheck = ScheduleSwitchTask.StartFirstCheck(_taskManager);
 
             // "Keep the list in a file" (Missing tab): written again when the library changes.
             MissingTitlesExport.Initialize(_libraryManager, _jsonSerializer);
@@ -416,6 +418,7 @@ namespace HomeScreenCompanion
             _collectionManager.ItemsRemovedFromCollection -= OnItemsRemovedFromCollection;
             _userDataManager.UserDataSaved -= OnUserDataSaved;
             _libraryWatcher?.Dispose();
+            _firstScheduleCheck?.Dispose();
             MissingTitlesExport.Dispose();
             PluginLog.Flush();
         }
