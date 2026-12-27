@@ -142,8 +142,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var e in ShowTopList.ReadManifest(folder, json))
                         {
-                            if (!Guid.TryParse(e.SeriesId, out var g)) continue;
-                            var series = lm.GetItemById(g);
+                            var series = ShowTopList.OriginalOf(e, lm);
                             if (series != null) Add(series, e.Rank, label, size, corner);
                         }
                         continue;

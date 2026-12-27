@@ -146,7 +146,7 @@ namespace HomeScreenCompanion
             foreach (var (itemId, imdbId) in entries)
             {
                 BaseItem? s = null;
-                if (Guid.TryParse(itemId, out var g)) s = libraryManager.GetItemById(g);
+                if (Guid.TryParse(itemId, out var g)) s = ItemLookup.ByGuid(libraryManager, g);
                 if ((!(s is Series) || IsCopy(s)) && !string.IsNullOrWhiteSpace(imdbId))
                 {
                     imdbLookup ??= AllSeries(libraryManager)
@@ -283,7 +283,7 @@ namespace HomeScreenCompanion
         {
             if (!Guid.TryParse(entry.SeriesId, out var guid)) return null;
             if (entry.InternalId > 0 && libraryManager.GetItemById(entry.InternalId) is BaseItem item && item.Id == guid) return item;
-            return libraryManager.GetItemById(guid);
+            return ItemLookup.ByGuid(libraryManager, guid);
         }
 
         private static List<BaseItem> EpisodesOf(ILibraryManager libraryManager, BaseItem series) =>

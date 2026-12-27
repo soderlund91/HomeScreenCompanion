@@ -536,7 +536,7 @@ namespace HomeScreenCompanion
                 foreach (var id in ids)
                 {
                     if (!Guid.TryParse(id, out var g)) continue;
-                    var item = libraryManager.GetItemById(g);
+                    var item = ItemLookup.ByGuid(libraryManager, g);
                     if (item is MediaBrowser.Controller.Entities.Movies.Movie) { if (libraries.Contains(item)) movies++; }
                     else if ((item as MediaBrowser.Controller.Entities.TV.Series
                         ?? (item as MediaBrowser.Controller.Entities.TV.Season)?.Series

@@ -4107,7 +4107,7 @@ namespace HomeScreenCompanion
                 foreach (var p in byGroup)
                 {
                     if (!Guid.TryParse(p.PlaylistId, out var guid)) continue;
-                    var pl = _libraryManager.GetItemById(guid);
+                    var pl = ItemLookup.ByGuid(_libraryManager, guid);
                     if (pl == null) continue; // already gone
                     try { DeletePlaylist(pl); n++; }
                     catch (Exception ex)
@@ -4328,6 +4328,19 @@ namespace HomeScreenCompanion
             catch { return new List<BaseItem>(); }
         }
 
+        // No playlist has this name but the user's own (existing) and the ones already spoken for: there
+        // is none to adopt and no duplicate to remove, so OwnPlaylistsNamed is not needed. Every user's
+        // playlists by name take under a millisecond; a query for one user 260 ms (LAN 2026-12-27).
+        private bool OnlyPlaylistNamed(string name, BaseItem? existing, HashSet<Guid> claimedByOthers)
+        {
+            try
+            {
+                return _libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Playlist" }, Name = name, Recursive = true })
+                    .All(p => p.Id == existing?.Id || claimedByOthers.Contains(p.Id));
+            }
+            catch { return false; }
+        }
+
         // A playlist is removed with its folder (userplaylists\<name> [playlist]\<name>.m3u): left
         // behind, Emby indexes the .m3u again as a new playlist that no user owns.
         private void DeletePlaylist(BaseItem playlist)
@@ -4474,7 +4487,7 @@ namespace HomeScreenCompanion
         {
             var mapping = t.PlaylistMappings?.FirstOrDefault(m => string.Equals(m.UserId, userId, StringComparison.OrdinalIgnoreCase));
             if (mapping == null || !Guid.TryParse(mapping.PlaylistId, out var g)) return null;
-            var pl = _libraryManager.GetItemById(g);
+            var pl = ItemLookup.ByGuid(_libraryManager, g);
             return pl != null && pl.GetType().Name.Contains("Playlist") ? pl.InternalId.ToString() : null;
         }
 
@@ -4526,7 +4539,7 @@ namespace HomeScreenCompanion
             try
             {
                 if (!Guid.TryParse(mapping.PlaylistId, out var g)) return;
-                var pl = _libraryManager.GetItemById(g);
+                var pl = ItemLookup.ByGuid(_libraryManager, g);
                 if (pl == null || !pl.GetType().Name.Contains("Playlist")) return;
                 // Art lives in playlist_art/<source>; the text on it is the playlist name.
                 if (SetGeneratedArt(pl, plName, "playlist_art", tc.PlaylistPosterStyle, tc.PlaylistBackgroundStyle,
@@ -4935,7 +4948,7 @@ namespace HomeScreenCompanion
                         BaseItem? existingPlaylist = null;
                         if (mapping != null && Guid.TryParse(mapping.PlaylistId, out var storedGuid))
                         {
-                            var candidate = _libraryManager.GetItemById(storedGuid);
+                            var candidate = ItemLookup.ByGuid(_libraryManager, storedGuid);
                             if (candidate != null && candidate.GetType().Name.Contains("Playlist"))
                                 existingPlaylist = candidate;
                         }
@@ -4955,9 +4968,10 @@ namespace HomeScreenCompanion
                         // 2. This user's own playlists with this name (a user-scoped query only sees
                         // the user's private playlists, never another user's). Adopts one made by an
                         // earlier run whose id was not confirmed, and removes duplicates of it.
-                        var ownSameName = OwnPlaylistsNamed(plUser, plName)
-                            .Where(p => !claimedByOthers.Contains(p.Id))
-                            .ToList();
+                        var ownSameName = OnlyPlaylistNamed(plName, existingPlaylist, claimedByOthers) ? new List<BaseItem>()
+                            : OwnPlaylistsNamed(plUser, plName)
+                                .Where(p => !claimedByOthers.Contains(p.Id))
+                                .ToList();
                         if (existingPlaylist == null && ownSameName.Count > 0)
                         {
                             existingPlaylist = ownSameName
@@ -6203,7 +6217,7 @@ namespace HomeScreenCompanion
                 }
                 else if (sectionType == "playlist" && Guid.TryParse(playlistId, out var g))
                 {
-                    var pl = lm.GetItemById(g);
+                    var pl = ItemLookup.ByGuid(lm, g);
                     if (pl != null && pl.GetType().Name.Contains("Playlist")) { ids.Add(Inv(pl.InternalId)); ids.Add(pl.Id.ToString("N")); }
                 }
             }
@@ -6402,7 +6416,7 @@ namespace HomeScreenCompanion
                     {
                         if (!string.IsNullOrEmpty(mapping.PlaylistId) && Guid.TryParse(mapping.PlaylistId, out var guid))
                         {
-                            var pl = _libraryManager.GetItemById(guid);
+                            var pl = ItemLookup.ByGuid(_libraryManager, guid);
                             if (pl != null && !dryRun)
                             {
                                 try { DeletePlaylist(pl); }
@@ -6423,7 +6437,7 @@ namespace HomeScreenCompanion
                     {
                         if (!string.IsNullOrEmpty(orphan.PlaylistId) && Guid.TryParse(orphan.PlaylistId, out var guid))
                         {
-                            var pl = _libraryManager.GetItemById(guid);
+                            var pl = ItemLookup.ByGuid(_libraryManager, guid);
                             if (pl != null && !dryRun)
                             {
                                 try { DeletePlaylist(pl); }
@@ -6544,7 +6558,7 @@ namespace HomeScreenCompanion
                     foreach (var m in tc.PlaylistMappings ?? new List<PlaylistMapping>())
                     {
                         if (!Guid.TryParse(m.PlaylistId, out var plId)) continue;
-                        if (!(_libraryManager.GetItemById(plId) is BaseItem pl)) { incomplete = true; continue; }
+                        if (!(ItemLookup.ByGuid(_libraryManager, plId) is BaseItem pl)) { incomplete = true; continue; }
                         var has = new HashSet<string>(pl.Tags ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
                         var toRemove = has.Where(t => managed.Contains(t) && !want.Contains(t)).ToList();
                         var toAdd = want.Where(t => !has.Contains(t)).ToList();

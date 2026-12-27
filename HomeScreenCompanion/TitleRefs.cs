@@ -54,7 +54,7 @@ namespace HomeScreenCompanion
             try
             {
                 if (long.TryParse(id, out var internalId)) return _libraryManager.GetItemById(internalId);
-                if (Guid.TryParse(id, out var guid)) return _libraryManager.GetItemById(guid);
+                if (Guid.TryParse(id, out var guid)) return ItemLookup.ByGuid(_libraryManager, guid);
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return null;

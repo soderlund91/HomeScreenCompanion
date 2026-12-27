@@ -1232,7 +1232,7 @@ namespace HomeScreenCompanion
                     foreach (var pm in tc.PlaylistMappings)
                     {
                         if (!Guid.TryParse(pm.PlaylistId, out var g)) continue;
-                        var pl = libraryManager.GetItemById(g);
+                        var pl = ItemLookup.ByGuid(libraryManager, g);
                         if (pl == null || !pl.GetType().Name.Contains("Playlist")) continue;
                         var iid = pl.InternalId.ToString(System.Globalization.CultureInfo.InvariantCulture);
                         row.Playlists[NormId(pm.UserId)] = iid;

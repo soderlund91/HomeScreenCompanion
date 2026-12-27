@@ -3644,7 +3644,7 @@ public class HomeScreenCompanionService : IService
                 {
                     BaseItem? mediaItem = null;
                     if (Guid.TryParse(entry.ItemId, out var guid))
-                        mediaItem = _libraryManager.GetItemById(guid);
+                        mediaItem = ItemLookup.ByGuid(_libraryManager, guid);
                     // Fallback for restored backups: ItemIds are server-specific, IMDb ids are not.
                     if ((mediaItem == null || string.IsNullOrEmpty(mediaItem.Path)) && !string.IsNullOrWhiteSpace(entry.ImdbId))
                     {
@@ -5525,7 +5525,7 @@ public class HomeScreenCompanionService : IService
                 var folder = Path.Combine(Plugin.Instance!.DataFolderPath, "toplists", SanitizeFolderName(file.ListName));
                 foreach (var m in isShows ? ReadTopListShows(folder) : ReadTopListMovies(folder))
                 {
-                    var item = Guid.TryParse(m.ItemId, out var g) ? _libraryManager.GetItemById(g) : null;
+                    var item = Guid.TryParse(m.ItemId, out var g) ? ItemLookup.ByGuid(_libraryManager, g) : null;
                     if (item != null) file.Items.Add(ItemRefFor(item));
                 }
                 if (file.Items.Count == 0)
