@@ -68,12 +68,25 @@ namespace HomeScreenCompanion
 
         internal static void End(string folderPath)
         {
+            string[] changed;
             lock (Sync)
             {
-                if (!Busy.TryGetValue(Key(folderPath), out var n)) return;
-                if (n <= 1) Busy.Remove(Key(folderPath)); else Busy[Key(folderPath)] = n - 1;
+                var key = Key(folderPath);
+                if (!Busy.TryGetValue(key, out var n)) return;
+                if (n > 1) { Busy[key] = n - 1; return; }
+                Busy.Remove(key);
+                changed = ChangedWhileBusy.Where(p => p.StartsWith(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+                ChangedWhileBusy.ExceptWith(changed);
             }
+            if (changed.Length > 0) Released?.Invoke(changed);
         }
+
+        // Copies saved while a sync worked on their folder (by path): most by the sync itself, but a probe
+        // may have finished after the sync was done with the copy. Checked once the folder is let go.
+        private static readonly HashSet<string> ChangedWhileBusy = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>A sync let go of a folder: the copies in it that were saved meanwhile (paths).</summary>
+        internal static event Action<string[]>? Released;
 
         // The rank each copy was last given (by path), for the real-time handler: another plugin
         // that probes new .strm items (StrmCompanion) can save a copy it read before the sync set
@@ -87,11 +100,29 @@ namespace HomeScreenCompanion
             lock (Sync) return Ranks.TryGetValue(path!, out var r) ? r : null;
         }
 
-        /// <summary>The path is in a folder a sync is working on.</summary>
+        // The copies that were given a cast (by path), for the real-time handler: when Emby probes a
+        // copy whose film has no media info, or another plugin saves it, its cast is read from the nfo
+        // again, which has none. Lost on restart, as the ranks.
+        private static readonly HashSet<string> WithCast = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The copy was given a cast and has none any more.</summary>
+        internal static bool LostCast(BaseItem copy, ILibraryManager libraryManager)
+        {
+            lock (Sync) if (!WithCast.Contains(copy.Path ?? "")) return false;
+            try { return (libraryManager.GetItemPeople(copy)?.Count ?? 0) == 0; }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return false; }
+        }
+
+        /// <summary>The path is in a folder a sync is working on (remembered for <see cref="Released"/>).</summary>
         internal static bool IsBusy(string? path)
         {
             if (string.IsNullOrEmpty(path)) return false;
-            lock (Sync) return Busy.Keys.Any(k => path!.StartsWith(k, StringComparison.OrdinalIgnoreCase));
+            lock (Sync)
+            {
+                if (!Busy.Keys.Any(k => path!.StartsWith(k, StringComparison.OrdinalIgnoreCase))) return false;
+                ChangedWhileBusy.Add(path!);
+                return true;
+            }
         }
 
         private static readonly ImageType[] FilmImageTypes = { ImageType.Backdrop, ImageType.Logo };
@@ -100,12 +131,13 @@ namespace HomeScreenCompanion
         /// Brings one copy in line with its film. rank: its SortName (null: the rank a sync last gave
         /// it this session, else left as it is); imagesRedrawn:
         /// its badged images were written again (their date must change, or Emby serves the old ones);
-        /// mergeWith: the film version it is merged with (default the film). Returns how many writes it
-        /// made (for GentleMode); 0 when the copy was already right (reads only).
+        /// mergeWith: the film version it is merged with (default the film); probe: Emby may probe it when
+        /// its film has no media info (not when a probe is what it is being repaired after). Returns how
+        /// many writes it made (for GentleMode); 0 when the copy was already right (reads only).
         /// </summary>
         internal static int Prepare(BaseItem copy, BaseItem film, BaseItem? mergeWith, string? rank, bool imagesRedrawn,
             ILibraryManager libraryManager, IProviderManager providerManager, IFileSystem fileSystem,
-            Action<string> warn, Action<string>? debug, CancellationToken cancellationToken)
+            Action<string> warn, Action<string>? debug, CancellationToken cancellationToken, bool probe = true)
         {
             int writes = 0;
             bool changed = false;
@@ -141,6 +173,7 @@ namespace HomeScreenCompanion
             try
             {
                 if (RankedCollections.CopyPeople(copy, film, libraryManager, cancellationToken, "top-list cast", debug)) writes++;
+                if ((libraryManager.GetItemPeople(copy)?.Count ?? 0) > 0) lock (Sync) WithCast.Add(copy.Path ?? "");
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { debug?.Invoke($"  Top-list copy '{copy.Name}': cast could not be copied: {ex.Message}"); }
@@ -168,7 +201,7 @@ namespace HomeScreenCompanion
 
             // Its film has no media info to copy (never probed): Emby probes the copy, at low priority. Also
             // when the copy lost its own to a downloaded subtitle.
-            if (((copy.RunTimeTicks ?? 0) <= 0 || lostStreams) && MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, copy, lostStreams: true)) writes++;
+            if (probe && ((copy.RunTimeTicks ?? 0) <= 0 || lostStreams) && MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, copy, lostStreams: true)) writes++;
             return writes;
         }
 

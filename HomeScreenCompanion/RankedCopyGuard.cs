@@ -25,7 +25,7 @@ namespace HomeScreenCompanion
     /// copy taken out of a collection. They are collected and checked once they go quiet (Emby may
     /// still save the copy shortly after playback stops), and every copy that needed a fix is
     /// checked once more a little later. The check is state-based (is the copy in its collection,
-    /// is it a version of its film, does it show its film's image files), so the updates it makes itself end in a check that changes
+    /// is it a version of its film, does it show its film's image files, has it a cast), so the updates it makes itself end in a check that changes
     /// nothing. It waits while a sync runs: the sync sets the same things itself.
     /// </summary>
     internal static class RankedCopyGuard
@@ -230,6 +230,20 @@ namespace HomeScreenCompanion
                     lm.UpdateItem(freshCopy, freshCopy.Parent, ItemUpdateType.MetadataEdit, null);
                     _logger?.Info($"[Ranked] '{copy.Name}': images restored from the film");
                     fixedAny = true;
+                }
+                // Its cast: a probe (Emby's or another plugin's) reads it from the nfo again, which has none.
+                var castOf = freshCopy ?? copy;
+                if ((lm.GetItemPeople(castOf)?.Count ?? 0) == 0)
+                {
+                    if (dry)
+                    {
+                        if ((lm.GetItemPeople(freshFilm)?.Count ?? 0) > 0) _logger?.Info($"[Ranked] [Dry run] '{copy.Name}': cast would be copied from the film again");
+                    }
+                    else if (RankedCollections.CopyPeople(castOf, freshFilm, lm, CancellationToken.None))
+                    {
+                        _logger?.Info($"[Ranked] '{copy.Name}': cast copied from the film again");
+                        fixedAny = true;
+                    }
                 }
             }
             return fixedAny;
