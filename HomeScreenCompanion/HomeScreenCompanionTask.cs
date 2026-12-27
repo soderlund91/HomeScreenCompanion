@@ -481,7 +481,7 @@ namespace HomeScreenCompanion
 
                 if (_needsSeriesLastPlayed && preloadedUsers?.Length > 0)
                 {
-                    // Pre-populate userDataCache for all episodes + build seriesLastPlayedCache.
+                    // Every show's last play per user (seriesLastPlayedCache), from all episodes at once.
                     // Without this, Execute() falls back to O(series × users) lazy GetItemList calls during the scan.
                     var _allEps = _libraryManager.GetItemList(new InternalItemsQuery
                     {
@@ -489,42 +489,7 @@ namespace HomeScreenCompanion
                         Recursive = true,
                         IsVirtualItem = false
                     });
-                    foreach (var _user in preloadedUsers)
-                    {
-                        foreach (var _ep in _allEps)
-                        {
-                            var _epKey = (_user.Id, _ep.InternalId);
-                            if (userDataCache.ContainsKey(_epKey)) continue;
-                            var _ud = _userDataManager?.GetUserData(_user, _ep);
-                            userDataCache[_epKey] = _ud == null ? (false, (DateTimeOffset?)null, 0) : (_ud.Played, _ud.LastPlayedDate, _ud.PlayCount);
-                        }
-                        var _epsBySeries = new Dictionary<long, List<BaseItem>>();
-                        foreach (var _ep in _allEps)
-                        {
-                            BaseItem? _ser = null;
-                            var _par = _ep.Parent;
-                            if (_par != null)
-                            {
-                                if (_par.GetType().Name.Contains("Series")) _ser = _par;
-                                else if (_par.GetType().Name.Contains("Season") && _par.Parent?.GetType().Name.Contains("Series") == true) _ser = _par.Parent;
-                            }
-                            if (_ser == null) continue;
-                            if (!_epsBySeries.ContainsKey(_ser.InternalId)) _epsBySeries[_ser.InternalId] = new List<BaseItem>();
-                            _epsBySeries[_ser.InternalId].Add(_ep);
-                        }
-                        foreach (var _kvp in _epsBySeries)
-                        {
-                            var _sKey = (_user.Id, _kvp.Key);
-                            if (seriesLastPlayedCache.ContainsKey(_sKey)) continue;
-                            DateTimeOffset? _max = null;
-                            foreach (var _ep in _kvp.Value)
-                            {
-                                if (userDataCache.TryGetValue((_user.Id, _ep.InternalId), out var _cd) && Played(_user, _ep, _cd.LastPlayedDate) is DateTimeOffset _epLp)
-                                    if (_max == null || _epLp > _max) _max = _epLp;
-                            }
-                            seriesLastPlayedCache[_sKey] = _max;
-                        }
-                    }
+                    PreloadSeriesLastPlayed(preloadedUsers, _allEps, userDataCache, seriesLastPlayedCache);
                 }
 
                 _log.Debug($"Caches ready after {RunLog.Elapsed(runTimer.Elapsed)}  ·  media-info {mediaInfoCache.Count:N0} items  ·  user-data {userDataCache.Count:N0} entries for {preloadedUsers?.Length ?? 0} users  ·  person lookups {personCache.Count}  ·  collection/playlist lookups {collectionMembershipCache.Count}");
@@ -2547,46 +2512,7 @@ namespace HomeScreenCompanion
 
                 if (needsSeriesLastPlayed && preloadedUsers?.Length > 0 && allEpisodes != null)
                 {
-                    foreach (var user in preloadedUsers)
-                    {
-                        // Pre-populate userDataCache for all episodes so GetSeriesLastPlayed hits cache during scan
-                        foreach (var ep in allEpisodes)
-                        {
-                            var epCacheKey = (user.Id, ep.InternalId);
-                            if (userDataCache.ContainsKey(epCacheKey)) continue;
-                            var ud = _userDataManager?.GetUserData(user, ep);
-                            userDataCache[epCacheKey] = ud == null ? (false, (DateTimeOffset?)null, 0) : (ud.Played, ud.LastPlayedDate, ud.PlayCount);
-                        }
-
-                        // Pre-compute seriesLastPlayedCache for this user
-                        var episodesBySeriesInternalId = new Dictionary<long, List<BaseItem>>();
-                        foreach (var ep in allEpisodes)
-                        {
-                            BaseItem? seriesItem = null;
-                            var parent = ep.Parent;
-                            if (parent != null)
-                            {
-                                if (parent.GetType().Name.Contains("Series")) seriesItem = parent;
-                                else if (parent.GetType().Name.Contains("Season") && parent.Parent?.GetType().Name.Contains("Series") == true) seriesItem = parent.Parent;
-                            }
-                            if (seriesItem == null) continue;
-                            if (!episodesBySeriesInternalId.ContainsKey(seriesItem.InternalId))
-                                episodesBySeriesInternalId[seriesItem.InternalId] = new List<BaseItem>();
-                            episodesBySeriesInternalId[seriesItem.InternalId].Add(ep);
-                        }
-                        foreach (var kvp in episodesBySeriesInternalId)
-                        {
-                            var seriesCacheKey = (user.Id, kvp.Key);
-                            if (seriesLastPlayedCache.ContainsKey(seriesCacheKey)) continue;
-                            DateTimeOffset? maxDate = null;
-                            foreach (var ep in kvp.Value)
-                            {
-                                if (userDataCache.TryGetValue((user.Id, ep.InternalId), out var cd) && Played(user, ep, cd.LastPlayedDate) is DateTimeOffset epLp)
-                                    if (maxDate == null || epLp > maxDate) maxDate = epLp;
-                            }
-                            seriesLastPlayedCache[seriesCacheKey] = maxDate;
-                        }
-                    }
+                    PreloadSeriesLastPlayed(preloadedUsers, allEpisodes, userDataCache, seriesLastPlayedCache);
                 }
 
                 if (needsEpisodeTitleCache && allEpisodes != null)
@@ -4210,8 +4136,10 @@ namespace HomeScreenCompanion
             if (seriesIds.Count > 0)
                 foreach (var ep in _libraryManager.GetItemList(new InternalItemsQuery
                 {
+                    // SeriesIds, not AncestorIds: with an item type that takes 5.3 s for 1,500 shows, this
+                    // 0.14 s, for the same episodes (LAN 2026-12-27).
                     IncludeItemTypes = new[] { "Episode" },
-                    AncestorIds = seriesIds.ToArray(),
+                    SeriesIds = seriesIds.ToArray(),
                     Recursive = true,
                     IsVirtualItem = false
                 }))
@@ -4224,9 +4152,63 @@ namespace HomeScreenCompanion
         // (every episode watched = played), as its own apps show it — so a show asks Emby for that.
         private (bool Played, DateTimeOffset? LastPlayedDate, int PlayCount) UserDataOf(User user, BaseItem item)
         {
-            var ud = _userDataManager?.GetUserData(user, item);
+            var ud = RecordOf(user, item);
             bool played = item is MediaBrowser.Controller.Entities.TV.Series ? SeriesPlayed(user, item) : ud?.Played ?? false;
             return (played, ud?.LastPlayedDate, ud?.PlayCount ?? 0);
+        }
+
+        // A user's watch data for one title, null when there is none. During a run every record of the user
+        // is read once (PopularityCounter.RecordsOf) and found by the title's key: GetUserData is one
+        // database question per title and user (LAN 2026-12-27: 5.7 s for 9 users, this 0.1 s, same
+        // answers for 1.7 million). Other types than these (music) are asked for one by one, as before.
+        private UserItemData? RecordOf(User user, BaseItem item)
+        {
+            var records = _popularity;
+            if (records != null && (item is MediaBrowser.Controller.Entities.Movies.Movie
+                || item is MediaBrowser.Controller.Entities.TV.Series || item is MediaBrowser.Controller.Entities.TV.Episode))
+            {
+                var key = PopularityCounter.KeyOf(item);
+                if (key.Length > 0) return records.RecordOf(user.InternalId, key);
+            }
+            return _userDataManager?.GetUserData(user, item);
+        }
+
+        // LastPlayed rules on shows: when each user last played an episode of each show (null = never),
+        // for full sync and Run Group. An episode a user has no data for is not put in userDataCache;
+        // a rule that asks for it finds that out with UserDataOf.
+        private void PreloadSeriesLastPlayed(User[] users, IEnumerable<BaseItem> allEpisodes,
+            Dictionary<(Guid, long), (bool Played, DateTimeOffset? LastPlayedDate, int PlayCount)> userDataCache,
+            Dictionary<(Guid, long), DateTimeOffset?> seriesLastPlayedCache)
+        {
+            var bySeries = new Dictionary<long, List<BaseItem>>();
+            foreach (var ep in allEpisodes)
+            {
+                BaseItem? series = null;
+                var parent = ep.Parent;
+                if (parent != null)
+                {
+                    if (IsSeries(parent)) series = parent;
+                    else if (parent is MediaBrowser.Controller.Entities.TV.Season && parent.Parent is BaseItem above && IsSeries(above)) series = above;
+                }
+                if (series == null) continue;
+                if (!bySeries.TryGetValue(series.InternalId, out var list)) bySeries[series.InternalId] = list = new List<BaseItem>();
+                list.Add(ep);
+            }
+            foreach (var user in users)
+                foreach (var show in bySeries)
+                {
+                    var showKey = (user.Id, show.Key);
+                    if (seriesLastPlayedCache.ContainsKey(showKey)) continue;
+                    DateTimeOffset? last = null;
+                    foreach (var ep in show.Value)
+                    {
+                        var ud = RecordOf(user, ep);
+                        if (ud == null) continue;
+                        userDataCache[(user.Id, ep.InternalId)] = (ud.Played, ud.LastPlayedDate, ud.PlayCount);
+                        if (Played(user, ep, ud.LastPlayedDate) is DateTimeOffset played && (last == null || played > last)) last = played;
+                    }
+                    seriesLastPlayedCache[showKey] = last;
+                }
         }
 
         // The shows a user has watched to the end, one query per user and run (see UserDataOf).
@@ -7272,7 +7254,7 @@ namespace HomeScreenCompanion
                 }
                 else
                 {
-                    var ud = _userDataManager?.GetUserData(user, ep);
+                    var ud = RecordOf(user, ep);
                     lpDate = ud?.LastPlayedDate;
                     if (userDataCache != null)
                         userDataCache[epKey] = ud == null ? (false, (DateTimeOffset?)null, 0) : (ud.Played, ud.LastPlayedDate, ud.PlayCount);
@@ -7504,24 +7486,24 @@ namespace HomeScreenCompanion
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return empty; }
                 if (episodes.Count == 0) return empty;
 
-                var byId = episodes.ToDictionary(e => e.InternalId);
                 var info = new Dictionary<long, CachedMediaInfo>();
                 CachedMediaInfo InfoOf(BaseItem e) => info.TryGetValue(e.InternalId, out var ci) ? ci : (info[e.InternalId] = ExtractMediaInfo(e));
 
-                // One entry per episode: the episode and its versions in this show.
+                // One entry per episode: the episode and its versions in this show. Versions are the
+                // episodes with the same PresentationUniqueKey: that is all Video.GetAlternateVersionIds
+                // asks the database for, one question per episode (LAN 2026-12-27: 3 s for 162,000).
+                var versions = episodes.Where(e => !string.IsNullOrEmpty(e.PresentationUniqueKey))
+                    .GroupBy(e => e.PresentationUniqueKey, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
                 var units = new List<CachedMediaInfo>();
                 var seen = new HashSet<long>();
                 foreach (var ep in episodes)
                 {
                     if (!seen.Add(ep.InternalId)) continue;
                     var group = new List<BaseItem> { ep };
-                    try
-                    {
-                        if (ep is Video v)
-                            foreach (var id in v.GetAlternateVersionIds())
-                                if (byId.TryGetValue(id, out var other) && seen.Add(id)) group.Add(other);
-                    }
-                    catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+                    // An episode without a season or episode number has no versions (Emby's own rule).
+                    if (ep.IndexNumber.HasValue && ep.ParentIndexNumber.HasValue && !string.IsNullOrEmpty(ep.PresentationUniqueKey))
+                        foreach (var other in versions[ep.PresentationUniqueKey])
+                            if (seen.Add(other.InternalId)) group.Add(other);
 
                     var u = new CachedMediaInfo { AudioLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase) };
                     int best = 0;

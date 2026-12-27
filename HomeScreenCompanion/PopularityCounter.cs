@@ -24,7 +24,7 @@ namespace HomeScreenCompanion
         private readonly IUserManager _userManager;
         private readonly IUserDataManager _userDataManager;
         private readonly Dictionary<long, List<UserItemData>> _recordsByUser = new Dictionary<long, List<UserItemData>>();
-
+        private readonly Dictionary<long, Dictionary<string, UserItemData>> _byKey = new Dictionary<long, Dictionary<string, UserItemData>>();
 
         public PopularityCounter(ILibraryManager libraryManager, IUserManager userManager, IUserDataManager userDataManager)
         {
@@ -172,6 +172,22 @@ namespace HomeScreenCompanion
             if (!_recordsByUser.TryGetValue(userInternalId, out var records))
                 _recordsByUser[userInternalId] = records = _userDataManager.GetAllUserData(userInternalId) ?? new List<UserItemData>();
             return records;
+        }
+
+        // The user's record with this key (KeyOf), null when there is none.
+        internal UserItemData? RecordOf(long userInternalId, string key)
+        {
+            lock (_byKey)
+            {
+                if (!_byKey.TryGetValue(userInternalId, out var records))
+                {
+                    records = new Dictionary<string, UserItemData>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var r in RecordsOf(userInternalId))
+                        if (r.Key != null) records[r.Key] = r;
+                    _byKey[userInternalId] = records;
+                }
+                return records.TryGetValue(key, out var record) ? record : null;
+            }
         }
 
         internal static string KeyOf(BaseItem item)
