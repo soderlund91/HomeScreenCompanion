@@ -12,10 +12,11 @@ using System.Threading;
 namespace HomeScreenCompanion
 {
     /// <summary>
-    /// Movie top-list copies (.strm in &lt;plugin data&gt;/toplists/&lt;list&gt;/) are made like ranked copies:
+    /// Movie top-list copies (.strm in &lt;plugin data&gt;/toplists/&lt;list&gt;/&lt;film&gt;/, see TopListFiles) are made like ranked copies:
     /// their library reads the nfo only (no online metadata or images), and each copy takes its
     /// film's text, runtime, media streams and cast (in steps while someone is watching) and is
-    /// merged with it as a version. A copy is only probed when its film has no media info itself.
+    /// merged with it as a version (not with "Merge top-list movies" off, <see cref="Merge"/>). A copy
+    /// is only probed when its film has no media info itself.
     /// Every write is timed for gentle mode and the run summary ("top-list …").
     ///
     /// A sync that rewrites a list's folder owns it (<see cref="Begin"/>/<see cref="End"/>) and
@@ -30,6 +31,33 @@ namespace HomeScreenCompanion
 
         /// <summary>One copy prepared at a time by the real-time handler (each may pause for gentle mode).</summary>
         internal static readonly SemaphoreSlim Gate = new SemaphoreSlim(1, 1);
+
+        // "Merge top-list movies" (Settings > Advanced Settings, on by default). A run uses the value
+        // from when it started, as with BestCopy.Enabled.
+        private static volatile bool _runMerge = true;
+        internal static bool Merge => RunGate.Busy ? _runMerge : MergeSetting;
+        private static bool MergeSetting => Plugin.Instance?.Configuration?.MergeTopListMovies != false;
+
+        /// <summary>A run starts (RunGate).</summary>
+        internal static void RunStarted() => _runMerge = MergeSetting;
+
+        /// <summary>The copy is a version of another item (its film, or a copy on another list).</summary>
+        internal static bool IsLinked(BaseItem copy) =>
+            copy is Video v && v.GetAlternateVersionIds().Any(id => id != copy.InternalId);
+
+        /// <summary>
+        /// "Merge top-list movies" off: a copy that is a version of something is given a version key of
+        /// its own (like Emby's own merge key, a new id + "_", which Emby never replaces when it reads
+        /// the file again). Only the copy is changed: Emby's own split takes every version of the film
+        /// apart, a user's 4K and 1080p too. True when it was unlinked.
+        /// </summary>
+        internal static bool Unlink(BaseItem copy, ILibraryManager libraryManager)
+        {
+            if (!IsLinked(copy)) return false;
+            copy.PresentationUniqueKey = Guid.NewGuid().ToString("N") + "_";
+            GentleMode.Timed("top-list unlink", () => libraryManager.UpdateItem(copy, copy.Parent, ItemUpdateType.MetadataEdit, null));
+            return true;
+        }
 
         private static string Key(string folderPath) => folderPath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 
@@ -121,7 +149,12 @@ namespace HomeScreenCompanion
             // still merged with another film (the one it was merged with before "Prioritize high
             // quality" chose another copy) leaves it first: Emby's merge would join the two films.
             var target = mergeWith ?? film;
-            try
+            if (!Merge)
+            {
+                try { if (Unlink(copy, libraryManager)) writes++; }
+                catch (Exception ex) { warn($"Top-list copy '{copy.Name}' could not be unlinked from its film: {ex.Message}"); }
+            }
+            else try
             {
                 bool detached = BestCopy.DetachFromOtherFilm(copy, target, libraryManager);
                 if (detached) writes++;

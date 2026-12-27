@@ -838,6 +838,8 @@ namespace HomeScreenCompanion
         public bool? TopListOmitGenresAndStudios { get; set; }
         // Null in backups made before the setting: the current setting is kept.
         public bool? TopListShowsOutOfFavorites { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public bool? MergeTopListMovies { get; set; }
         public bool ShowCopyPasteButtons { get; set; }
         public bool ShowImportCollectionButton { get; set; }
         public bool RankedCollectionsEnabled { get; set; }
@@ -2989,14 +2991,6 @@ public class HomeScreenCompanionService : IService
                 }
                 ShowTopList.ClearShowFolder(folderPath);
 
-                // Remove stale files from a previous run
-                foreach (var f in Directory.GetFiles(folderPath, "*.strm"))
-                    File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.nfo"))
-                    File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.jpg"))
-                    File.Delete(f);
-
                 // Write one .strm file per movie of the source's list (TopListMembers), or before its
                 // first run since 4.5 per movie that carries this tag. Top-list copies are skipped:
                 // one carrying the tag would otherwise become a .strm pointing at a .strm.
@@ -3030,20 +3024,25 @@ public class HomeScreenCompanionService : IService
                 // than once: its first copy, or with "Prioritize high quality" its best (as the runs do).
                 if (BestCopy.Enabled) items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                var selected = new List<(string Files, BaseItem Item)>();   // Files: path without extension (TopListFiles)
+                var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var item in items)
                 {
+                    if (request.MaxItems > 0 && selected.Count >= request.MaxItems) break;
                     if (string.IsNullOrEmpty(item.Path)) continue;
-                    var baseName = SanitizeFolderName(item.Name);
-                    if (item.ProductionYear.HasValue && item.ProductionYear > 0)
-                        baseName += $" ({item.ProductionYear})";
-                    if (!seenKeys.Add(baseName)) continue;
-                    selected.Add((baseName, item.Path, item));
+                    var filmFolder = TopListFiles.FolderName(item);
+                    if (!seenKeys.Add(filmFolder)) continue;
+                    var label = labels[filmFolder] = TopListFiles.Label(item, folderPath, filmFolder);
+                    selected.Add((TopListFiles.FileBase(folderPath, filmFolder, label), item));
                 }
 
-                // Apply max-items limit before writing
-                if (request.MaxItems > 0 && selected.Count > request.MaxItems)
-                    selected = selected.Take(request.MaxItems).ToList();
+                // The files of a previous run go: the ones of the copies still on the list are written
+                // again below. What a user downloaded to a copy follows a new name.
+                foreach (var kv in labels) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
+                TopListFiles.CleanUp(folderPath, labels);
+                foreach (var entry in selected)
+                    foreach (var suffix in new[] { ".strm", ".nfo", ".jpg", "-thumb.jpg" })
+                        File.Delete(entry.Files + suffix);
 
                 // Second pass: write .strm, .nfo and ranked poster
                 int digits = Math.Max(2, selected.Count.ToString().Length);
@@ -3059,16 +3058,15 @@ public class HomeScreenCompanionService : IService
                 {
                     count++;
                     var sortPrefix = count.ToString().PadLeft(digits, '0');
-                    var fileName = entry.BaseName;
-                    File.WriteAllText(Path.Combine(folderPath, fileName + ".nfo"), BuildTopListNfo(entry.Item, sortPrefix));
-                    WriteRankedImages(entry.Item, count, Path.Combine(folderPath, fileName), look, tempDir, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
+                    File.WriteAllText(entry.Files + ".nfo", BuildTopListNfo(entry.Item, sortPrefix));
+                    WriteRankedImages(entry.Item, count, entry.Files, look, tempDir, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
                     // .strm last: the folder is a watched library, and Emby creates the item the
                     // moment it sees the .strm — the nfo and badged images must already be there.
-                    File.WriteAllText(Path.Combine(folderPath, fileName + ".strm"), entry.FilePath);
+                    File.WriteAllText(entry.Files + ".strm", entry.Item.Path);
                 }
                 }
                 finally { try { Directory.Delete(tempDir, true); } catch { } }
-                CopyTracks.RemoveOrphans(folderPath, selected.Select(s => s.BaseName));
 
                 return new PrepareTopListFolderResponse { Success = true, FolderPath = folderPath, FilesCreated = count };
             }
@@ -3630,13 +3628,10 @@ public class HomeScreenCompanionService : IService
                 }
                 ShowTopList.ClearShowFolder(folderPath);
 
-                foreach (var f in Directory.GetFiles(folderPath, "*.strm")) File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.nfo"))  File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.jpg"))  File.Delete(f);
-
                 var items    = request.Items ?? new List<ManualTopListItem>();
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                var selected = new List<(string Files, BaseItem Item)>();   // Files: path without extension (TopListFiles)
+                var labels   = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 var strmToOriginal = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
 
                 Dictionary<string, BaseItem>? imdbLookup = null;
@@ -3652,13 +3647,21 @@ public class HomeScreenCompanionService : IService
                         imdbLookup.TryGetValue(entry.ImdbId.Trim(), out mediaItem);
                     }
                     if (mediaItem == null || string.IsNullOrEmpty(mediaItem.Path)) continue;
-                    var baseName = SanitizeFolderName(mediaItem.Name);
-                    if (mediaItem.ProductionYear.HasValue && mediaItem.ProductionYear > 0)
-                        baseName += $" ({mediaItem.ProductionYear})";
-                    if (!seenKeys.Add(baseName)) continue;
-                    selected.Add((baseName, mediaItem.Path, mediaItem));
-                    strmToOriginal[Path.Combine(folderPath, baseName + ".strm")] = mediaItem;
+                    var filmFolder = TopListFiles.FolderName(mediaItem);
+                    if (!seenKeys.Add(filmFolder)) continue;
+                    var label = labels[filmFolder] = TopListFiles.Label(mediaItem, folderPath, filmFolder);
+                    var files = TopListFiles.FileBase(folderPath, filmFolder, label);
+                    selected.Add((files, mediaItem));
+                    strmToOriginal[files + ".strm"] = mediaItem;
                 }
+
+                // The files of a previous run go: the ones of the copies still on the list are written
+                // again below. What a user downloaded to a copy follows a new name.
+                foreach (var kv in labels) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
+                TopListFiles.CleanUp(folderPath, labels);
+                foreach (var entry in selected)
+                    foreach (var suffix in new[] { ".strm", ".nfo", ".jpg", "-thumb.jpg" })
+                        File.Delete(entry.Files + suffix);
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
                 int count  = 0;
@@ -3673,14 +3676,14 @@ public class HomeScreenCompanionService : IService
                 {
                     count++;
                     var sortPrefix = count.ToString().PadLeft(digits, '0');
-                    File.WriteAllText(Path.Combine(folderPath, entry.BaseName + ".nfo"), BuildTopListNfo(entry.Item, sortPrefix));
-                    WriteRankedImages(entry.Item, count, Path.Combine(folderPath, entry.BaseName), look, tempDir2, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
+                    File.WriteAllText(entry.Files + ".nfo", BuildTopListNfo(entry.Item, sortPrefix));
+                    WriteRankedImages(entry.Item, count, entry.Files, look, tempDir2, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
                     // .strm last — see PrepareTopListFolderRequest handler.
-                    File.WriteAllText(Path.Combine(folderPath, entry.BaseName + ".strm"), entry.FilePath);
+                    File.WriteAllText(entry.Files + ".strm", entry.Item.Path);
                 }
                 }
                 finally { try { Directory.Delete(tempDir2, true); } catch { } }
-                CopyTracks.RemoveOrphans(folderPath, selected.Select(s => s.BaseName));
 
                 try
                 {
@@ -3699,7 +3702,7 @@ public class HomeScreenCompanionService : IService
                 {
                     var sortPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     for (int si = 0; si < selected.Count; si++)
-                        sortPaths[Path.Combine(folderPath, selected[si].BaseName + ".strm")]
+                        sortPaths[selected[si].Files + ".strm"]
                             = (si + 1).ToString().PadLeft(digits, '0');
 
                     var libItems = _libraryManager.GetItemList(new InternalItemsQuery
@@ -3723,7 +3726,7 @@ public class HomeScreenCompanionService : IService
                         {
                             // Not in the list (any more): only its rank and badged images.
                             if (newSort != null) li.SortName = newSort;
-                            ApplyRankedImages(li, folderPath);
+                            ApplyRankedImages(li, Path.GetDirectoryName(li.Path) ?? folderPath);
                             try { _libraryManager.UpdateItem(li, li.Parent, ItemUpdateType.MetadataEdit, null); }
                             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
                             continue;
@@ -3954,7 +3957,7 @@ public class HomeScreenCompanionService : IService
                         folderNames.Add(name);
                         movieCounts[name.ToLowerInvariant()] = ShowTopList.IsShowFolder(dir)
                             ? ShowTopList.ReadManifest(dir, _jsonSerializer).Count
-                            : Directory.GetFiles(dir, "*.strm").Length;
+                            : TopListFiles.Strms(dir).Length;
                     }
                 }
 
@@ -4298,6 +4301,7 @@ public class HomeScreenCompanionService : IService
                     TopListMirrorCollections  = config.TopListMirrorCollections,
                     TopListOmitGenresAndStudios = config.TopListOmitGenresAndStudios,
                     TopListShowsOutOfFavorites = config.TopListShowsOutOfFavorites,
+                    MergeTopListMovies        = config.MergeTopListMovies,
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
@@ -4475,6 +4479,7 @@ public class HomeScreenCompanionService : IService
                     config.TopListMirrorCollections  = s.TopListMirrorCollections;
                     if (s.TopListOmitGenresAndStudios != null) config.TopListOmitGenresAndStudios = s.TopListOmitGenresAndStudios.Value;
                     if (s.TopListShowsOutOfFavorites != null) config.TopListShowsOutOfFavorites = s.TopListShowsOutOfFavorites.Value;
+                    if (s.MergeTopListMovies != null) config.MergeTopListMovies = s.MergeTopListMovies.Value;
                     config.ShowCopyPasteButtons      = s.ShowCopyPasteButtons;
                     config.ShowImportCollectionButton = s.ShowImportCollectionButton;
                     config.RankedCollectionsEnabled  = s.RankedCollectionsEnabled;
@@ -4924,23 +4929,8 @@ public class HomeScreenCompanionService : IService
             if (!Directory.Exists(folderPath)) return movies;
 
             var entries = new List<(int Rank, string MoviePath)>();
-            foreach (var strmFile in Directory.GetFiles(folderPath, "*.strm"))
-            {
-                var baseName = Path.GetFileNameWithoutExtension(strmFile);
-                var nfoFile  = Path.Combine(folderPath, baseName + ".nfo");
-                int rank     = int.MaxValue;
-                if (File.Exists(nfoFile))
-                {
-                    try
-                    {
-                        var nfoContent = File.ReadAllText(nfoFile);
-                        var match = System.Text.RegularExpressions.Regex.Match(nfoContent, @"<sorttitle>(\d+)</sorttitle>");
-                        if (match.Success) rank = int.Parse(match.Groups[1].Value);
-                    }
-                    catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                }
-                entries.Add((rank, File.ReadAllText(strmFile).Trim()));
-            }
+            foreach (var strmFile in TopListFiles.Strms(folderPath))
+                entries.Add((int.TryParse(TopListFiles.RankIn(strmFile), out var rank) ? rank : int.MaxValue, File.ReadAllText(strmFile).Trim()));
             entries.Sort((a, b) => a.Rank.CompareTo(b.Rank));
 
             // Build path→item lookup once

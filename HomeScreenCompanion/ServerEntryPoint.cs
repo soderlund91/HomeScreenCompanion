@@ -39,6 +39,8 @@ namespace HomeScreenCompanion
         // is deleted and re-created at the same path (list rebuilt / re-created under the same name)
         // keeps its Guid but gets a new InternalId — and must be linked again.
         private readonly HashSet<long> _processedStrmIds = new HashSet<long>();
+        private readonly Dictionary<long, int> _strmRepairs = new Dictionary<long, int>();
+        private readonly HashSet<long> _strmInFlight = new HashSet<long>();
         private readonly HashSet<long> _showCopiesInFlight = new HashSet<long>();
 
         public ServerEntryPoint(ILibraryManager libraryManager, ILogManager logManager, IJsonSerializer jsonSerializer, IProviderManager providerManager, IFileSystem fileSystem, ICollectionManager collectionManager, IItemRepository itemRepository, IMediaSourceManager mediaSourceManager, ITaskManager taskManager, IUserDataManager userDataManager, IUserManager userManager, MediaBrowser.Controller.Session.ISessionManager sessionManager,
@@ -281,9 +283,11 @@ namespace HomeScreenCompanion
 
         // Brings a freshly indexed top-list .strm item in line with its film (TopListCopies.Prepare:
         // text, media info, cast, merged as an alternate version; a probe only when the film has
-        // no media info). Runs at most once per item per server session, on the first event where
-        // its IMDb id is resolved, one item at a time and paced by gentle mode. Copies in a folder
-        // a sync is working on are left to that sync.
+        // no media info). Runs once per item per server session, on the first event where its IMDb
+        // id is resolved, one item at a time and paced by gentle mode, and again when a later save
+        // took away the copy's rank or its link to the film (a probe, Emby's or another plugin's,
+        // saves the copy as it was before HSC filled it in, sometimes minutes later): at most five
+        // times. Copies in a folder a sync is working on are left to that sync.
         private void ProcessTopListStrmItem(BaseItem item)
         {
             try
@@ -294,14 +298,34 @@ namespace HomeScreenCompanion
                 var imdb = item.GetProviderId("Imdb");
                 if (string.IsNullOrEmpty(imdb)) return; // metadata not resolved yet — a later ItemUpdated will carry it
 
-                // Dry run: not linked, and not marked as done, so a later event links it once it is
+                // Dry run: left as it is, and not marked as done, so a later event links it once it is
                 // switched off (the merge task does it too).
-                if (DryRun.On) { _logger.Debug("[TopList] [Dry run] '" + item.Name + "' would be linked to its film and probed"); return; }
+                if (DryRun.On) { _logger.Debug("[TopList] [Dry run] '" + item.Name + "' would be brought in line with its film"); return; }
 
-                // Process each .strm item once (guards against re-entrancy from our own MergeItems/probe events).
+                // Process each .strm item once, and again when it has lost something. The events of
+                // our own writes while it is being processed are skipped (_strmInFlight).
+                var internalId = item.InternalId;
+                bool again;
                 lock (_strmLock)
                 {
-                    if (!_processedStrmIds.Add(item.InternalId)) return;
+                    if (_strmInFlight.Contains(internalId)) return;
+                    again = _processedStrmIds.Contains(internalId);
+                    if (again && _strmRepairs.TryGetValue(internalId, out var done) && done >= 5) return;
+                }
+                if (again)
+                {
+                    var rank = TopListCopies.RankOf(item.Path);
+                    if ((rank == null || string.Equals(item.SortName, rank, StringComparison.Ordinal))
+                        && TopListCopies.IsLinked(item) == TopListCopies.Merge) return;
+                }
+                lock (_strmLock)
+                {
+                    if (!_strmInFlight.Add(internalId)) return;
+                    if (!_processedStrmIds.Add(internalId))
+                    {
+                        _strmRepairs.TryGetValue(internalId, out var repairs);
+                        _strmRepairs[internalId] = repairs + 1;
+                    }
                 }
 
                 var itemId   = item.Id;
@@ -316,7 +340,7 @@ namespace HomeScreenCompanion
                     await TopListCopies.Gate.WaitAsync().ConfigureAwait(false);
                     try
                     {
-                        var current = _libraryManager.GetItemById(itemId);
+                        var current = _libraryManager.GetItemById(internalId);
                         if (current == null) return;
                         if (TopListCopies.IsBusy(current.Path))
                         {
@@ -361,7 +385,7 @@ namespace HomeScreenCompanion
                         else if (MergeTopListVersionsTask.QueueStrmProbe(_providerManager, _fileSystem, current)) writes++;
                         if (writes > 0)
                         {
-                            _logger.Info("[TopList] Linked '" + itemName + "' to its film (" + writes + " write" + (writes == 1 ? "" : "s") + ")");
+                            _logger.Info("[TopList] '" + itemName + "' brought in line with its film (" + writes + " write" + (writes == 1 ? "" : "s") + ")");
                             await GentleMode.WroteAsync(CancellationToken.None, writes).ConfigureAwait(false);
                         }
                     }
@@ -369,7 +393,11 @@ namespace HomeScreenCompanion
                     {
                         _logger.Error("[TopList] ProcessTopListStrmItem(bg) error: " + ex.Message);
                     }
-                    finally { TopListCopies.Gate.Release(); }
+                    finally
+                    {
+                        lock (_strmLock) { _strmInFlight.Remove(internalId); }
+                        TopListCopies.Gate.Release();
+                    }
                 });
             }
             catch (Exception ex)

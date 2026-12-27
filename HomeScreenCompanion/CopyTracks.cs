@@ -128,24 +128,15 @@ namespace HomeScreenCompanion
             }
         }
 
-        /// <summary>Removes what HSC put in a copy folder for titles that are no longer in it. baseNames: the copies' file names without extension.</summary>
-        internal static void RemoveOrphans(string folderPath, IEnumerable<string> baseNames)
-        {
-            var bases = new HashSet<string>(baseNames, StringComparer.OrdinalIgnoreCase);
-            foreach (var f in Directory.GetFiles(folderPath))
-            {
-                var ext = Path.GetExtension(f).ToLowerInvariant();
-                if (ext == ".strm" || ext == ".nfo" || ext == ".jpg") continue;
-                if (IsOurs(f) && !BelongsTo(f, bases)) TryDelete(f);
-            }
-        }
-
         private static readonly HashSet<string> SubtitleTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             { ".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup", ".smi" };
 
         /// <summary>A track file HSC put there, or a subtitle downloaded to the copy, for a copy that is still wanted.</summary>
         internal static bool Keep(string file, HashSet<string> baseNames) =>
             (IsOurs(file) || SubtitleTypes.Contains(Path.GetExtension(file))) && BelongsTo(file, baseNames);
+
+        /// <summary>A subtitle downloaded to a copy: not one HSC put there.</summary>
+        internal static bool IsDownloaded(string file) => SubtitleTypes.Contains(Path.GetExtension(file)) && !IsOurs(file);
 
         // "<copy>.en.forced.srt" belongs to "<copy>" (names may have dots of their own).
         private static bool BelongsTo(string file, HashSet<string> baseNames)
@@ -156,7 +147,7 @@ namespace HomeScreenCompanion
             return false;
         }
 
-        private static bool IsOurs(string file) =>
+        internal static bool IsOurs(string file) =>
             Path.GetFileName(file).IndexOf(Mark + ".", StringComparison.OrdinalIgnoreCase) > 0 ? File.Exists(file) : IsLink(file);
 
         private static bool IsLink(string file)

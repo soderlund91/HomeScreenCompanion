@@ -74,6 +74,12 @@ namespace HomeScreenCompanion
         // rating set on a copy to the original. On by default, also for existing users (a bug fix
         // that can be switched off, like TopListOmitGenresAndStudios). Advanced.
         public bool TopListShowsOutOfFavorites { get; set; } = true;
+        // A movie top-list's copies are merged with their films as versions, so a film shows once.
+        // Off: the copies are left on their own (existing ones are unlinked at the next sync), so a
+        // version list shows only the real files, and the film shows twice in Favorites, on genre
+        // pages and in views of all movies. Ranked collections are not affected. On by default
+        // (owner, 2026-12-27). Advanced.
+        public bool MergeTopListMovies { get; set; } = true;
         // Settings > Features: show the Copy / Paste buttons and the Import collection button.
         public bool ShowCopyPasteButtons { get; set; } = false;
         public bool ShowImportCollectionButton { get; set; } = false;

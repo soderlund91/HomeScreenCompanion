@@ -165,18 +165,11 @@ namespace HomeScreenCompanion
                         }
                     }
 
-                    foreach (var strm in Directory.GetFiles(folder, "*.strm"))
+                    foreach (var strm in TopListFiles.Strms(folder))
                     {
-                        int rank = int.MaxValue;
                         try
                         {
-                            var nfo = Path.Combine(folder, Path.GetFileNameWithoutExtension(strm) + ".nfo");
-                            if (File.Exists(nfo))
-                            {
-                                var match = Regex.Match(File.ReadAllText(nfo), @"<sorttitle>(\d+)</sorttitle>");
-                                if (match.Success) rank = int.Parse(match.Groups[1].Value);
-                            }
-                            if (rank == int.MaxValue) continue;
+                            if (!int.TryParse(TopListFiles.RankIn(strm), out var rank)) continue;
                             if (!byPath!.TryGetValue(File.ReadAllText(strm).Trim(), out var movie)) continue;
                             var key = KeyOf(movie);
                             if (key != null && byKey!.TryGetValue(key, out var versions))

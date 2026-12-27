@@ -47,6 +47,7 @@ namespace HomeScreenCompanion
             Interlocked.Exchange(ref _startTicks, DateTime.Now.Ticks);
             GentleMode.Begin();
             BestCopy.Begin();
+            TopListCopies.RunStarted();
             TitleRefs.ForgetPickedVersions();
         }
 

@@ -85,7 +85,7 @@ namespace HomeScreenCompanion
 
         public string Key => "MergeTopListVersionsTask";
         public string Name => "Merge top-list versions with library";
-        public string Description => "Links each top-list .strm item to its corresponding library movie as an alternate version (like 1080p/4K) to prevent UI duplicates, and syncs their collection memberships when that option is on. Run this after a library scan has indexed newly added top-list entries.";
+        public string Description => "Links each top-list .strm item to its corresponding library movie as an alternate version (like 1080p/4K) to prevent UI duplicates, and syncs their collection memberships when that option is on. With \"Merge top-list movies\" off it unlinks them instead. Run this after a library scan has indexed newly added top-list entries.";
         public string Category => "Home Screen Companion";
 
         // Not listed in Emby's Scheduled Tasks (copies are merged as Emby adds them; this repair run is in the Run menu). It still runs on its triggers.
@@ -109,16 +109,17 @@ namespace HomeScreenCompanion
                 var merged = MergeAll(_libraryManager, _providerManager, _fileSystem, cancellationToken, dry);
                 // Bring collection memberships of all copies in line with the setting (mirror or clear).
                 var collChanges = TopListCollectionMirror.SyncAll(cancellationToken, dry).GetAwaiter().GetResult();
+                var what = TopListCopies.Merge ? "linked to library movies" : "unlinked from library movies (Merge top-list movies is off)";
                 if (dry)
                 {
-                    LastRunStatus = $"Dry run — {merged} item(s) would be linked.";
-                    _log.Ok($"Dry run: {RunLog.Plural(merged, "top-list item")} would be linked to library movies  ·  {RunLog.Elapsed(DateTime.Now - startTime)}");
+                    LastRunStatus = $"Dry run — {merged} item(s) would be {(TopListCopies.Merge ? "linked" : "unlinked")}.";
+                    _log.Ok($"Dry run: {RunLog.Plural(merged, "top-list item")} would be {what}  ·  {RunLog.Elapsed(DateTime.Now - startTime)}");
                     if (collChanges > 0)
                         _log.Ok($"Dry run: {RunLog.Plural(collChanges, "collection membership")} would be updated on top-list items");
                     return Task.CompletedTask;
                 }
-                LastRunStatus = $"Done — {merged} item(s) linked.";
-                _log.Ok($"{RunLog.Plural(merged, "top-list item")} linked to library movies  ·  {RunLog.Elapsed(DateTime.Now - startTime)}");
+                LastRunStatus = $"Done — {merged} item(s) {(TopListCopies.Merge ? "linked" : "unlinked")}.";
+                _log.Ok($"{RunLog.Plural(merged, "top-list item")} {what}  ·  {RunLog.Elapsed(DateTime.Now - startTime)}");
                 if (collChanges > 0)
                     _log.Ok($"{RunLog.Plural(collChanges, "collection membership")} updated on top-list items");
             }
@@ -135,6 +136,7 @@ namespace HomeScreenCompanion
         }
 
         // dry: counts (and logs) the copies that are not linked yet, without linking or probing.
+        // With "Merge top-list movies" off: unlinks (or counts) the ones that are linked.
         internal static int MergeAll(ILibraryManager libraryManager, IProviderManager providerManager, IFileSystem fileSystem, CancellationToken cancellationToken, bool dry = false)
         {
             var dataPath = Plugin.Instance?.DataFolderPath;
@@ -181,6 +183,19 @@ namespace HomeScreenCompanion
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
+                if (!TopListCopies.Merge)
+                {
+                    if (!TopListCopies.IsLinked(li)) continue;
+                    try
+                    {
+                        if (!dry) TopListCopies.Unlink(li, libraryManager);
+                        merged++;
+                        _log.Debug(dry ? $"  [Dry run] '{li.Name}' would be unlinked" : $"  '{li.Name}' unlinked");
+                    }
+                    catch (Exception ex) { _log.Warn($"'{li.Name}' could not be unlinked: {ex.Message}"); }
+                    continue;
+                }
+
                 var imdb = li.GetProviderId("Imdb");
                 if (string.IsNullOrEmpty(imdb)) continue;
                 if (!origLookup.TryGetValue(imdb, out var primary)) continue;
@@ -219,7 +234,7 @@ namespace HomeScreenCompanion
         // Used right after a top-list is created (post library-scan) so RunTimeTicks is filled in
         // automatically without waiting for the daily task. Returns how many STRM items are indexed
         // under the folder and how many were mergeable, so the caller can poll until the async scan
-        // has fully indexed the new items.
+        // has fully indexed the new items. "Merge top-list movies" off: probed only (and unlinked).
         internal static (int indexed, int merged) MergeAndProbeFolder(
             ILibraryManager libraryManager, IProviderManager providerManager, IFileSystem fileSystem,
             string folderPath, CancellationToken cancellationToken)
@@ -270,8 +285,12 @@ namespace HomeScreenCompanion
                 {
                     // Already a version of it (the real-time handler links new copies too). Still a
                     // version of another film: leaves it first (Emby's merge would join the two films).
-                    bool detached = BestCopy.DetachFromOtherFilm(li, primary, libraryManager);
-                    if (detached || !TopListCopies.IsMerged(li, primary)) libraryManager.MergeItems(new[] { primary, li });
+                    if (!TopListCopies.Merge) TopListCopies.Unlink(li, libraryManager);
+                    else
+                    {
+                        bool detached = BestCopy.DetachFromOtherFilm(li, primary, libraryManager);
+                        if (detached || !TopListCopies.IsMerged(li, primary)) libraryManager.MergeItems(new[] { primary, li });
+                    }
                     QueueStrmProbe(providerManager, fileSystem, li, libraryManager, primary);
                     merged++;
                 }

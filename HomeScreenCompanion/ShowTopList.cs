@@ -210,6 +210,7 @@ namespace HomeScreenCompanion
                     var folderName = SeriesFolderName(series, usedFolders);
                     var seriesDir = Path.Combine(folderPath, folderName);
                     Directory.CreateDirectory(seriesDir);
+                    TopListFiles.RemoveFrom(seriesDir); // a movie list before, with a film of the same name
 
                     var sortTitle = rank.ToString().PadLeft(digits, '0');
                     WriteIfChanged(Path.Combine(seriesDir, "tvshow.nfo"), BuildSeriesNfo(series, sortTitle));

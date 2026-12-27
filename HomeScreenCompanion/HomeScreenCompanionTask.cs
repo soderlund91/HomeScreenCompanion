@@ -2150,7 +2150,7 @@ namespace HomeScreenCompanion
                 SyncTopListFolders(config, dryRun, tl.TagName, cancellationToken);
                 var tlFolder = Path.Combine(Plugin.Instance!.DataFolderPath, "toplists", SanitizeTopListFolderName(tl.TagName));
                 var inFolder = isShow ? RunLog.Plural(ShowTopList.ReadManifest(tlFolder, _jsonSerializer).Count, "show")
-                    : RunLog.Plural(Directory.Exists(tlFolder) ? Directory.GetFiles(tlFolder, "*.strm").Length : 0, "movie");
+                    : RunLog.Plural(TopListFiles.Strms(tlFolder).Length, "movie");
                 // A dry run left the folder as it was: say what is in it, not that it was synced.
                 listSummary = dryRun ? $"dry run — {inFolder} in its library folder, not changed" : $"{inFolder} synced to its library folder";
             }
@@ -7473,6 +7473,21 @@ namespace HomeScreenCompanion
             };
         }
 
+        // The resolution of a film's own file as a word, for its top-list copy's name (TopListFiles); "" when not known.
+        internal static string ResolutionName(BaseItem item)
+        {
+            switch (ResolutionRank(ExtractMediaInfo(item)))
+            {
+                case 7: return "8K";
+                case 5: return "4K";
+                case 4: return "1440p";
+                case 3: return "1080p";
+                case 2: return "720p";
+                case 1: return "SD";
+                default: return "";
+            }
+        }
+
         private static void SetResolutionRank(ref CachedMediaInfo i, int rank)
         {
             i.Is8k = rank == 7; i.Is4k = rank == 5; i.Is1440 = rank == 4; i.Is1080 = rank == 3; i.Is720 = rank == 2; i.IsSd = rank == 1;
@@ -9384,19 +9399,19 @@ namespace HomeScreenCompanion
                 // high quality" its best (BestCopy), at the first one's place.
                 if (BestCopy.Enabled) items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                // Folder: the film's own ("Title (Year)"); Files: the path of its files there without
+                // extension ("…/4K - top-list", TopListFiles).
+                var selected = new List<(string Folder, string Files, BaseItem Item)>();
+                var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var item in items)
                 {
+                    if (effectiveMaxItems > 0 && selected.Count >= effectiveMaxItems) break;
                     if (string.IsNullOrEmpty(item.Path)) continue;
-                    var baseName = SanitizeTopListFolderName(item.Name);
-                    if (item.ProductionYear.HasValue && item.ProductionYear > 0)
-                        baseName += $" ({item.ProductionYear})";
-                    if (!seenKeys.Add(baseName)) continue;
-                    selected.Add((baseName, item.Path, item));
+                    var filmFolder = TopListFiles.FolderName(item);
+                    if (!seenKeys.Add(filmFolder)) continue;
+                    var label = labels[filmFolder] = TopListFiles.Label(item, folderPath, filmFolder);
+                    selected.Add((filmFolder, TopListFiles.FileBase(folderPath, filmFolder, label), item));
                 }
-
-                if (effectiveMaxItems > 0 && selected.Count > effectiveMaxItems)
-                    selected = selected.Take(effectiveMaxItems).ToList();
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
                 int count = 0;
@@ -9418,12 +9433,11 @@ namespace HomeScreenCompanion
                 {
                 // Only files that changed are written (and the ones no longer in the list removed):
                 // each changed file is work for Emby's refresh of the library.
-                var pendingNew = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                var pendingNew = new List<(string Folder, string Files, BaseItem Item)>();
                 // An nfo or .strm changed: Emby has to read the folder again (badge images alone
                 // are applied to the copies directly).
                 bool metaChanged = false;
-                var changedBases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var wantedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var changedCopies = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // by .strm path
                 var tempDir = Path.Combine(Path.GetTempPath(), "hsc_" + Guid.NewGuid().ToString("N"));
                 var stageDir = Path.Combine(tempDir, "stage");
                 Directory.CreateDirectory(stageDir);
@@ -9443,35 +9457,34 @@ namespace HomeScreenCompanion
                         var sortPrefix = count.ToString().PadLeft(digits, '0');
                         // No rank in the nfo when the run owns the folder: the rank is set as the
                         // copy's SortName (TopListCopies.Prepare), so a reorder rewrites no nfo.
-                        bool changed = ShowTopList.WriteIfChanged(Path.Combine(folderPath, entry.BaseName + ".nfo"),
+                        // What the film has under an old name (before 4.10.1, or another quality).
+                        TopListFiles.MoveOld(folderPath, entry.Folder, labels[entry.Folder], strmToo: false);
+                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
+                        bool changed = ShowTopList.WriteIfChanged(entry.Files + ".nfo",
                             HomeScreenCompanionService.BuildTopListNfo(entry.Item, own ? null : sortPrefix));
                         if (changed) metaChanged = true;
                         var rx = rankExtras.TryGetValue(entry.Item.Id, out var _rx) ? _rx : null;
                         var sig = RenderSignature(entry.Item, count, badgeStyle, rx);
-                        newSigs[entry.BaseName] = sig;
-                        bool drawn = renderSigs.TryGetValue(entry.BaseName, out var oldSig) && oldSig == sig
-                            && File.Exists(Path.Combine(folderPath, entry.BaseName + ".jpg"));
+                        newSigs[entry.Folder] = sig;
+                        bool drawn = renderSigs.TryGetValue(entry.Folder, out var oldSig) && oldSig == sig
+                            && File.Exists(entry.Files + ".jpg");
                         if (!drawn)
                         {
                             // Drawn aside first, copied in only when different.
-                            var stageBase = Path.Combine(stageDir, entry.BaseName);
+                            var stageBase = Path.Combine(stageDir, entry.Folder);
                             HomeScreenCompanionService.WriteRankedImages(
                                 entry.Item, count, stageBase, badgeStyle, tempDir,
                                 _httpClient, _providerManager, _libraryManager, _fileSystem, m => _log.Warn(m), rx);
                             foreach (var suffix in new[] { ".jpg", "-thumb.jpg" })
-                                if (ShowTopList.CopyIfChanged(stageBase + suffix, Path.Combine(folderPath, entry.BaseName + suffix))) changed = true;
+                                if (ShowTopList.CopyIfChanged(stageBase + suffix, entry.Files + suffix)) changed = true;
                         }
-                        foreach (var suffix in new[] { ".jpg", "-thumb.jpg" })
-                            wantedFiles.Add(entry.BaseName + suffix);
                         // .strm last: Emby creates the item the moment it sees the .strm — the nfo and
                         // badged images must already be there. A new title's .strm waits for its
                         // slice (below) when the run owns the folder.
-                        var strmFile = Path.Combine(folderPath, entry.BaseName + ".strm");
+                        var strmFile = entry.Files + ".strm";
                         if (own && !File.Exists(strmFile)) pendingNew.Add(entry);
-                        else if (ShowTopList.WriteIfChanged(strmFile, entry.FilePath)) { changed = true; metaChanged = true; }
-                        wantedFiles.Add(entry.BaseName + ".nfo");
-                        wantedFiles.Add(entry.BaseName + ".strm");
-                        if (changed) changedBases.Add(entry.BaseName);
+                        else if (ShowTopList.WriteIfChanged(strmFile, entry.Item.Path)) { changed = true; metaChanged = true; }
+                        if (changed) changedCopies.Add(strmFile);
                     }
                 }
                 finally
@@ -9484,22 +9497,13 @@ namespace HomeScreenCompanion
                     _jsonSerializer.SerializeToFile(newSigs, renderFile);
                 }
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                int removedFiles = 0;
-                foreach (var f in Directory.GetFiles(folderPath))
-                {
-                    var ext = Path.GetExtension(f);
-                    if (!ext.Equals(".strm", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".nfo", StringComparison.OrdinalIgnoreCase)
-                        && !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) continue; // subtitles: below
-                    if (wantedFiles.Contains(Path.GetFileName(f))) continue;
-                    try { File.Delete(f); removedFiles++; if (!ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) metaChanged = true; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                }
-
-                CopyTracks.RemoveOrphans(folderPath, selected.Select(s => s.BaseName));
+                var (removedFiles, removedMeta) = TopListFiles.CleanUp(folderPath, labels);
+                if (removedMeta) metaChanged = true;
 
                 if (!own)
                 {
                     // No library yet (EnsureLibraries makes and scans it), or one HSC did not find.
-                    if (changedBases.Count > 0 || removedFiles > 0)
+                    if (changedCopies.Count > 0 || removedFiles > 0)
                     {
                         try { _libraryMonitor?.ReportFileSystemChanged(folderPath); }
                         catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
@@ -9509,7 +9513,7 @@ namespace HomeScreenCompanion
                 {
                     var strmPaths = new Dictionary<string, (string Rank, BaseItem Film)>(StringComparer.OrdinalIgnoreCase);
                     for (int si = 0; si < selected.Count; si++)
-                        strmPaths[Path.Combine(folderPath, selected[si].BaseName + ".strm")] = ((si + 1).ToString().PadLeft(digits, '0'), selected[si].Item);
+                        strmPaths[selected[si].Files + ".strm"] = ((si + 1).ToString().PadLeft(digits, '0'), selected[si].Item);
 
                     // Copies of films that left the list go straight away.
                     foreach (var stale in TopListCopiesIn(folderPath).Where(c => !strmPaths.ContainsKey(c.Path)))
@@ -9530,7 +9534,7 @@ namespace HomeScreenCompanion
                         cancellationToken.ThrowIfCancellationRequested();
                         int take = Math.Min(GentleMode.BatchSize, pendingNew.Count);
                         foreach (var w in pendingNew.Take(take))
-                            ShowTopList.WriteIfChanged(Path.Combine(folderPath, w.BaseName + ".strm"), w.FilePath);
+                            ShowTopList.WriteIfChanged(w.Files + ".strm", w.Item.Path);
                         pendingNew.RemoveRange(0, take);
                         written += take;
                         needRefresh = false;
@@ -9551,7 +9555,7 @@ namespace HomeScreenCompanion
                     // Not indexed in time: the rest is written now and Emby adds it later (the
                     // real-time handler prepares those copies).
                     foreach (var w in pendingNew)
-                        ShowTopList.WriteIfChanged(Path.Combine(folderPath, w.BaseName + ".strm"), w.FilePath);
+                        ShowTopList.WriteIfChanged(w.Files + ".strm", w.Item.Path);
                     if (timedOut)
                     {
                         _log.Warn($"Top-list '{tl.TagName}': Emby is still adding its copies — the next sync finishes them");
@@ -9560,7 +9564,7 @@ namespace HomeScreenCompanion
                     }
 
                     // Every copy: rank, badged images, the film's text, media info and cast, merged
-                    // with the film. A copy that is already right costs reads only.
+                    // with the film (or not: "Merge top-list movies"). A copy that is already right costs reads only.
                     int preparedWrites = 0;
                     foreach (var li in TopListCopiesIn(folderPath))
                     {
@@ -9571,7 +9575,7 @@ namespace HomeScreenCompanion
                         // with the copy it plays (the best one), so its watched state goes with that file.
                         var mergeWith = !BestCopy.Enabled && !string.IsNullOrEmpty(imdb) && origLookup.TryGetValue(imdb, out var orig) ? orig : want.Film;
                         int writes = TopListCopies.Prepare(li, want.Film, mergeWith, want.Rank,
-                            changedBases.Contains(Path.GetFileNameWithoutExtension(li.Path)),
+                            changedCopies.Contains(li.Path),
                             _libraryManager, _providerManager, _fileSystem, m => _log.Warn(m), m => _log.Debug(m), cancellationToken);
                         preparedWrites += writes;
                         if (writes > 0) GentleMode.Wrote(cancellationToken, writes);
@@ -9628,7 +9632,7 @@ namespace HomeScreenCompanion
         }
 
         // A manual movie list: its files, titles and order are the page's (PrepareManualFolder) and are
-        // left as they are. Its library gets the options every list's library has, and the copies Emby
+        // left as they are, except for their names (TopListFiles.Rename). Its library gets the options every list's library has, and the copies Emby
         // has get their film's details, as a source list's copies (one that is right costs reads only).
         private void SyncManualMovieCopies(TopListHomeSection tl, string topListsPath, Dictionary<string, BaseItem> origLookup, CancellationToken cancellationToken)
         {
@@ -9638,6 +9642,21 @@ namespace HomeScreenCompanion
             TopListCopies.Begin(folderPath);
             try
             {
+                // Copies with a new name are new items to Emby: the old ones go, the library is read once.
+                if (TopListFiles.Rename(folderPath, path => _libraryManager.FindByPath(path, false)))
+                {
+                    foreach (var stale in TopListCopiesIn(folderPath).Where(c => !File.Exists(c.Path)))
+                    {
+                        try { GentleMode.Timed("top-list copy delete", () => _libraryManager.DeleteItem(stale, new DeleteOptions { DeleteFileLocation = false })); }
+                        catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+                        GentleMode.Wrote(cancellationToken);
+                    }
+                    RefreshTopListFolder(folderPath);
+                    var lib = RankedCollections.LibraryFor(_libraryManager, folderPath);
+                    if (lib != null && long.TryParse(lib.ItemId, out var libId)
+                        && !RankedCollections.WaitForCopiesAsync(_providerManager, _libraryManager, libId, folderPath, TopListFiles.Strms(folderPath).Length, 0, TimeSpan.FromSeconds(90), cancellationToken).GetAwaiter().GetResult())
+                        _log.Warn($"Top-list '{tl.TagName}': Emby is still adding its copies — the next sync finishes them");
+                }
                 foreach (var li in TopListCopiesIn(folderPath))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -9646,7 +9665,7 @@ namespace HomeScreenCompanion
                     // Merged with the same film as a source list's copy (see SyncTopListFolders).
                     var imdb = li.GetProviderId("Imdb");
                     var mergeWith = !BestCopy.Enabled && !string.IsNullOrEmpty(imdb) && origLookup.TryGetValue(imdb, out var orig) ? orig : film;
-                    int n = TopListCopies.Prepare(li, film, mergeWith, null, false,
+                    int n = TopListCopies.Prepare(li, film, mergeWith, TopListFiles.RankIn(li.Path), false,
                         _libraryManager, _providerManager, _fileSystem, m => _log.Warn(m), m => _log.Debug(m), cancellationToken);
                     writes += n;
                     if (n > 0) GentleMode.Wrote(cancellationToken, n);
@@ -9761,11 +9780,6 @@ namespace HomeScreenCompanion
                 extras == null ? "" : $"{extras.Move}/{extras.Weeks}/{extras.Plays}/{extras.Show}");
         }
 
-        private static string SanitizeTopListFolderName(string name)
-        {
-            var invalid = Path.GetInvalidFileNameChars();
-            var safe = new string((name ?? "unknown").Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray()).Trim('.');
-            return string.IsNullOrWhiteSpace(safe) ? "unknown" : safe;
-        }
+        private static string SanitizeTopListFolderName(string name) => TopListFiles.SafeName(name);
     }
 }
