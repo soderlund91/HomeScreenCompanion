@@ -4534,6 +4534,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     '<input is="emby-input" class="txtTopListMax" type="number" value="' + (Math.max(0, tc.TopListMaxItems || 0)) + '" min="0" style="width:90px;" />' +
                     '<span style="font-size:0.8em;opacity:0.5;">0 = all</span>' +
                 '</div>' +
+                '<div class="tl-max-note hsc-callout warning" style="display:none;margin:-4px 0 14px;"></div>' +
                 '<div class="tl-badge-host"><em style="opacity:0.5">Loading badges...</em></div>' +
                 '<div class="hsc-callout warning" style="margin-top:6px;"><i class="md-icon">warning</i>' +
                     '<span><strong>Library access is not checked per title.</strong> A top-list gets a library of its own, and every user it is shown to gets access to that library. Its titles come from the libraries you choose, so those users can see and play them even if they otherwise have no access to those libraries.</span>' +
@@ -4649,9 +4650,76 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
+    // Max titles for top-list. A new list starts at 100 (owner 2026-12-27); lists already saved,
+    // copied or pasted keep their value (0 = all). Above TOPLIST_LONG titles, or without any limit,
+    // a note under the field says that long lists make every sync slow.
+    var TOPLIST_NEW_MAX = 100, TOPLIST_LONG = 200;
+
+    // The most titles the source itself can give (its own Max items), 0 = no limit.
+    function sourceMaxOf(row) {
+        var type = (row.querySelector('.selSourceType') || {}).value || '';
+        var num = function (el) { return Math.max(0, parseInt((el || {}).value, 10) || 0); };
+        if (type === 'Manual') {
+            var picked = readManualIds(row).length, cap = readManualLimit(row);
+            return cap > 0 ? Math.min(cap, picked) : picked;
+        }
+        if (type === 'MediaInfo') return num(row.querySelector('.txtMediaInfoLimit'));
+        if (type === 'AI') return num(row.querySelector('.txtAiLimit'));
+        // Several lists add up; one without a limit means no limit.
+        var limits = Array.from(row.querySelectorAll(type === 'External' ? '.txtUrlLimit' : '.txtLocalLimit')).map(num);
+        return limits.length && limits.every(function (n) { return n > 0; }) ? limits.reduce(function (a, b) { return a + b; }, 0) : 0;
+    }
+
+    function topListMaxNoteHtml(max, sourceMax) {
+        var most = max > 0 && sourceMax > 0 ? Math.min(max, sourceMax) : (max || sourceMax);
+        if (most > 0 && most <= TOPLIST_LONG) return '';
+        return '<i class="md-icon">warning</i><span>' + (most > 0
+            ? '<strong>This top-list can get up to ' + most.toLocaleString('en-US') + ' titles.</strong> Long top-lists make every sync slower, TV shows most of all.'
+            : '<strong>This top-list has no limit.</strong> In a large library it can get hundreds or thousands of titles, and every sync can take a very long time. Set a max, for example ' + TOPLIST_NEW_MAX + '.') + '</span>';
+    }
+
+    function updateTopListMaxNote(row) {
+        var note = row.querySelector('.toplist-tab .tl-max-note'), input = row.querySelector('.txtTopListMax');
+        if (!note || !input) return;
+        var type = (row.querySelector('.selSourceType') || {}).value;
+        // A Manual List without titles has nothing to warn about yet.
+        var html = !type || (type === 'Manual' && !readManualIds(row).length) ? ''
+            : topListMaxNoteHtml(Math.max(0, parseInt(input.value, 10) || 0), sourceMaxOf(row));
+        if (note.innerHTML !== html) note.innerHTML = html;
+        note.style.display = html ? 'flex' : 'none';
+    }
+
+    // The same note in the dialogs of lists made from a tag (no source: only the list's own max is known).
+    function wireTopListMaxNote(root) {
+        var input = root.querySelector('.tlm-max-items'), note = root.querySelector('.tl-max-note');
+        if (!input || !note) return;
+        var update = function () {
+            var html = topListMaxNoteHtml(Math.max(0, parseInt(input.value, 10) || 0), 0);
+            note.innerHTML = html;
+            note.style.display = html ? 'flex' : 'none';
+        };
+        input.addEventListener('input', update);
+        update();
+    }
+
+    // Create as top-list ticked for a list the server does not have: Max starts at 100. Unticked
+    // again without touching it: back to 0, so the card is as it was loaded.
+    function prefillTopListMax(row, on) {
+        var input = row.querySelector('.txtTopListMax');
+        if (!input) return;
+        if (on && row.dataset.tlSaved !== '1' && input.dataset.edited !== '1' && !(parseInt(input.value, 10) > 0)) {
+            input.value = String(TOPLIST_NEW_MAX);
+            input.dataset.prefilled = '1';
+        } else if (!on && input.dataset.prefilled === '1') {
+            input.value = '0';
+            delete input.dataset.prefilled;
+        }
+    }
+
     function updateTopListTab(row) {
         var tab = row.querySelector('.toplist-tab');
         if (!tab) return;
+        updateTopListMaxNote(row);
         var chk = tab.querySelector('.chkEnableTopList');
         var on = chk.checked;
         var miss = topListMissing(row);
@@ -4738,6 +4806,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var chk = row.querySelector('.chkEnableTopList');
         var tagNote = row.querySelector('.tl-tagnote');
         var tagChk = row.querySelector('.chkEnableTag');
+        prefillTopListMax(row, chk.checked);
         if (!chk.checked) {
             if (tagNote) tagNote.style.display = 'none';
             // Unticked again: Apply Tag comes back if ticking it switched the tag off.
@@ -4855,7 +4924,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 row.querySelector('.advanced-tab').style.display = target === 'advanced' ? 'block' : 'none';
                 row.querySelector('.homescreen-tab').style.display = target === 'homescreen' ? 'block' : 'none';
                 row.querySelector('.playlist-tab').style.display = target === 'playlist' ? 'block' : 'none';
-                if (target === 'homescreen') { initHomeSectionTab(row); initTopListTab(row); }
+                if (target === 'homescreen') { initHomeSectionTab(row); initTopListTab(row); updateTopListMaxNote(row); }
                 if (target === 'playlist') initPlaylistTab(row);
                 var activeTabEl = row.querySelector('.' + target + '-tab');
                 if (activeTabEl) activeTabEl.querySelectorAll('textarea.txtMiValue, textarea.txtTagBlacklist').forEach(function(ta) {
@@ -4880,6 +4949,11 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
         row.addEventListener('input', function (e) {
             if (e.target.classList.contains('txtTagName') || e.target.classList.contains('txtEntryLabel')) updateTopListTab(row);
+            if (e.target.classList.contains('txtTopListMax')) {
+                e.target.dataset.edited = '1';
+                delete e.target.dataset.prefilled;
+            }
+            if (/\btxt\w*(Limit|TopListMax)\b/.test(e.target.className)) updateTopListMaxNote(row);
         });
         row.addEventListener('click', function (e) {
             var link = e.target.closest('.tl-req-link');
@@ -12745,6 +12819,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '<div style="' + fieldStyle + '">' +
                 '<label style="' + labelStyle + '">Max titles for top-list <span style="font-weight:400;text-transform:none;letter-spacing:0;opacity:0.7;">(0 = all)</span></label>' +
                 '<input type="number" class="tlm-max-items" min="0" step="1" style="' + inputStyle + '" placeholder="0" />' +
+                '<div class="tl-max-note hsc-callout warning" style="display:none;margin-top:8px;"></div>' +
                 '</div>' +
 
                 '<div class="tlm-error" style="color:var(--hsc-danger-text);font-size:0.85em;min-height:1.2em;margin-bottom:4px;"></div>' +
@@ -12768,7 +12843,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (preset.displayMode) modal.querySelector('.tlm-display-mode').value = preset.displayMode;
                 if (preset.imageType) modal.querySelector('.tlm-image-type').value = preset.imageType;
                 if (preset.maxItems && preset.maxItems !== '0') modal.querySelector('.tlm-max-items').value = preset.maxItems;
-            }
+            } else modal.querySelector('.tlm-max-items').value = String(TOPLIST_NEW_MAX);
+            wireTopListMaxNote(modal);
             refreshAdvanced(modal);
 
             modal.querySelector('.btnTlmClose').addEventListener('click', function () { modal.remove(); });
@@ -13594,6 +13670,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     '<div style="' + fieldStyle + '">' +
                     '<label style="' + labelStyle + '">Max titles for top-list <span style="font-weight:400;text-transform:none;letter-spacing:0;opacity:0.7;">(0 = all)</span></label>' +
                     '<input type="number" class="tlm-max-items" min="0" step="1" style="' + inputStyle + '" placeholder="0" />' +
+                    '<div class="tl-max-note hsc-callout warning" style="display:none;margin-top:8px;"></div>' +
                     '</div>' +
 
                     '<div class="tlm-error" style="color:var(--hsc-danger-text);font-size:0.85em;min-height:1.2em;margin-bottom:4px;"></div>' +
@@ -13610,6 +13687,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (presetDisplay)    wrapper.querySelector('.tlm-display-mode').value = presetDisplay;
                 if (presetImageType)  wrapper.querySelector('.tlm-image-type').value = presetImageType;
                 if (presetMaxItems && presetMaxItems !== '0') wrapper.querySelector('.tlm-max-items').value = presetMaxItems;
+                wireTopListMaxNote(wrapper);
                 refreshAdvanced(wrapper);
 
                 function getRegularFormState() {
