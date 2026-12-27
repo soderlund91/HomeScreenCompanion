@@ -3068,6 +3068,7 @@ public class HomeScreenCompanionService : IService
                 }
                 }
                 finally { try { Directory.Delete(tempDir, true); } catch { } }
+                CopyTracks.RemoveOrphans(folderPath, selected.Select(s => s.BaseName));
 
                 return new PrepareTopListFolderResponse { Success = true, FolderPath = folderPath, FilesCreated = count };
             }
@@ -3304,6 +3305,7 @@ public class HomeScreenCompanionService : IService
                 _libraryManager, _jsonSerializer, _httpClient, _providerManager, _fileSystem, m => _logger.Info(m),
                 ranked => TopListHistory.Update(listName, ranked, look, _jsonSerializer, _libraryManager, _userManager, _userDataManager, m => _logger.Warn(m)));
             ShowTopList.ApplyIndexed(folderPath, _libraryManager, _jsonSerializer);
+            try { ShowCopyStatus.Reconcile(new[] { folderPath }); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return written;
         }
 
@@ -3678,6 +3680,7 @@ public class HomeScreenCompanionService : IService
                 }
                 }
                 finally { try { Directory.Delete(tempDir2, true); } catch { } }
+                CopyTracks.RemoveOrphans(folderPath, selected.Select(s => s.BaseName));
 
                 try
                 {

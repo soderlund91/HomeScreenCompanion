@@ -271,7 +271,7 @@ namespace HomeScreenCompanion
             }
             foreach (var f in Directory.GetFiles(folderPath))
             {
-                if (keepFiles.Contains(Path.GetFileName(f))) continue;
+                if (keepFiles.Contains(Path.GetFileName(f)) || CopyTracks.Keep(f, usedNames)) continue;
                 try { File.Delete(f); filesChanged = true; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             }
 

@@ -9456,10 +9456,12 @@ namespace HomeScreenCompanion
                 {
                     var ext = Path.GetExtension(f);
                     if (!ext.Equals(".strm", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".nfo", StringComparison.OrdinalIgnoreCase)
-                        && !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) continue;
+                        && !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) continue; // subtitles: below
                     if (wantedFiles.Contains(Path.GetFileName(f))) continue;
                     try { File.Delete(f); removedFiles++; if (!ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) metaChanged = true; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
                 }
+
+                CopyTracks.RemoveOrphans(folderPath, selected.Select(s => s.BaseName));
 
                 if (!own)
                 {
@@ -9650,6 +9652,7 @@ namespace HomeScreenCompanion
         // new members and order. Only changed files are touched (see ShowTopList.WriteFolder).
         private void SyncShowTopListFolders(PluginConfiguration config, string topListsPath, HashSet<string> managedTagNames, string? onlyTag = null)
         {
+            var written = new List<string>();
             foreach (var tl in (config.TopLists ?? new List<TopListHomeSection>()).Where(ShowTopList.IsShows))
             {
                 if (string.IsNullOrWhiteSpace(tl.TagName)) continue;
@@ -9702,6 +9705,7 @@ namespace HomeScreenCompanion
                     // One refresh of the library when a file changed (Emby does not watch the folder).
                     if (ShowTopList.Changes != changesBefore) RefreshTopListFolder(folderPath);
                     ShowTopList.ApplyIndexed(folderPath, _libraryManager, _jsonSerializer);
+                    written.Add(folderPath);
                     _log.Ok($"Top-list '{tl.TagName}': {RunLog.Plural(count, "show")} synced to its library folder");
                 }
                 catch (Exception ex)
@@ -9709,11 +9713,14 @@ namespace HomeScreenCompanion
                     _log.Warn($"Top-list '{tl.TagName}': shows could not be synced — {ex.Message}");
                 }
             }
+            // The copies' watched status, once for all lists: it reads every user's data, and a show is
+            // often in several lists.
+            try { ShowCopyStatus.Reconcile(written); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
 
         // What a top-list title's badged images are drawn from: its source images (path and date),
         // its rank, the list's look and the extras (movement, weeks, plays).
-        private static string RenderSignature(BaseItem item, int rank, string look, RankExtras? extras)
+        internal static string RenderSignature(BaseItem item, int rank, string look, RankExtras? extras)
         {
             var images = item.ImageInfos ?? Array.Empty<ItemImageInfo>();
             string Src(ImageType t) => images.FirstOrDefault(i => i.Type == t) is ItemImageInfo ii ? ii.Path + "@" + ii.DateModified.Ticks : "";

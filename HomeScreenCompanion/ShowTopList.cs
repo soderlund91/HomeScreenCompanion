@@ -51,6 +51,8 @@ namespace HomeScreenCompanion
             public int Rank { get; set; }
             public string Folder { get; set; } = "";
             public string SeriesId { get; set; } = "";
+            /// <summary>Emby's own number for the series (0 in a list written before 4.10.0.7): see OriginalOf.</summary>
+            public long InternalId { get; set; }
             public string ImdbId { get; set; } = "";
             public string Name { get; set; } = "";
             public int? Year { get; set; }
@@ -187,6 +189,16 @@ namespace HomeScreenCompanion
             var extras = rankExtras?.Invoke(withEpisodes.Select(x => x.Series).ToList()) ?? new Dictionary<Guid, RankExtras>();
             var manifest = new List<ManifestEntry>();
             var usedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // What each show's badged images were drawn from: unchanged → not drawn again (as the movie
+            // lists). The plugin version is part of it, so an update that draws badges differently
+            // reaches the lists.
+            var renderFile = Path.Combine(Plugin.Instance!.DataFolderPath, "toplist_render",
+                Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar)) + ".json");
+            var drawnFrom = new Dictionary<string, string>();
+            try { if (File.Exists(renderFile)) drawnFrom = jsonSerializer.DeserializeFromFile<Dictionary<string, string>>(renderFile) ?? drawnFrom; }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            var drawnNow = new Dictionary<string, string>();
+            var version = typeof(ShowTopList).Assembly.GetName().Version + "|";
             var tempDir = Path.Combine(Path.GetTempPath(), "hsc_showlist_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             try
@@ -202,12 +214,27 @@ namespace HomeScreenCompanion
                     var sortTitle = rank.ToString().PadLeft(digits, '0');
                     WriteIfChanged(Path.Combine(seriesDir, "tvshow.nfo"), BuildSeriesNfo(series, sortTitle));
 
-                    var renderBase = Path.Combine(tempDir, "rank" + rank);
-                    HomeScreenCompanionService.WriteRankedImages(series, rank, renderBase, badgeStyle, tempDir,
-                        httpClient, providerManager, libraryManager, fileSystem, log,
-                        extras.TryGetValue(series.Id, out var rx) ? rx : null);
-                    CopyIfChanged(renderBase + ".jpg", Path.Combine(seriesDir, PosterFileName));
-                    CopyIfChanged(renderBase + "-thumb.jpg", Path.Combine(seriesDir, ThumbFileName));
+                    var rx = extras.TryGetValue(series.Id, out var foundExtras) ? foundExtras : null;
+                    var signature = version + HomeScreenCompanionTask.RenderSignature(series, rank, badgeStyle, rx);
+                    var posterFile = Path.Combine(seriesDir, PosterFileName);
+                    var thumbFile = Path.Combine(seriesDir, ThumbFileName);
+                    bool Has(ImageType type) => (series.ImageInfos ?? Array.Empty<ItemImageInfo>()).Any(i => i.Type == type);
+                    bool needsPoster = Has(ImageType.Primary), needsThumb = Has(ImageType.Thumb) || Has(ImageType.Backdrop);
+                    if (drawnFrom.TryGetValue(folderName, out var before) && before == signature
+                        && (!needsPoster || File.Exists(posterFile)) && (!needsThumb || File.Exists(thumbFile)))
+                        drawnNow[folderName] = signature;
+                    else
+                    {
+                        var renderBase = Path.Combine(tempDir, "rank" + rank);
+                        HomeScreenCompanionService.WriteRankedImages(series, rank, renderBase, badgeStyle, tempDir,
+                            httpClient, providerManager, libraryManager, fileSystem, log, rx);
+                        CopyIfChanged(renderBase + ".jpg", posterFile);
+                        CopyIfChanged(renderBase + "-thumb.jpg", thumbFile);
+                        // Remembered only when it worked: a poster that could not be fetched is tried
+                        // again next time (the old file may carry another rank).
+                        if ((!needsPoster || File.Exists(renderBase + ".jpg")) && (!needsThumb || File.Exists(renderBase + "-thumb.jpg")))
+                            drawnNow[folderName] = signature;
+                    }
 
                     WriteEpisodes(seriesDir, series, episodes);
 
@@ -216,6 +243,7 @@ namespace HomeScreenCompanion
                         Rank = rank,
                         Folder = folderName,
                         SeriesId = series.Id.ToString("N"),
+                        InternalId = series.InternalId,
                         ImdbId = series.GetProviderId("Imdb") ?? "",
                         Name = series.Name ?? "",
                         Year = series.ProductionYear
@@ -230,17 +258,37 @@ namespace HomeScreenCompanion
                     try { Directory.Delete(dir, true); Interlocked.Increment(ref Changes); } catch (Exception ex) { log?.Invoke($"Top-list: could not remove '{dir}' — {ex.Message}"); }
 
             jsonSerializer.SerializeToFile(manifest, Path.Combine(folderPath, ManifestFileName));
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(renderFile)!);
+                jsonSerializer.SerializeToFile(drawnNow, renderFile);
+            }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return manifest.Count;
         }
 
-        private static List<BaseItem> EpisodesOf(ILibraryManager libraryManager, BaseItem series) =>
+        // Everything below a series (seasons, episodes, extras), virtual items too. No item type in
+        // the query: with one, Emby goes through every episode in the library for each series (LAN
+        // 2026-12-27, 164,000 episodes: 35 ms a series instead of 0.3 ms). The caller picks the types.
+        internal static IEnumerable<BaseItem> ItemsBelow(ILibraryManager libraryManager, BaseItem series) =>
             libraryManager.GetItemList(new InternalItemsQuery
             {
                 AncestorIds = new[] { series.InternalId },
-                IncludeItemTypes = new[] { "Episode" },
-                Recursive = true,
-                IsVirtualItem = false
-            }).Where(e => !string.IsNullOrEmpty(e.Path) && e.IndexNumber.HasValue && !IsCopy(e))
+                Recursive = true
+            });
+
+        // The library series a manifest entry stands for. By Emby's own number when it still is that
+        // series: a lookup by Guid takes 20-35 ms, and a list looks up every show several times.
+        internal static BaseItem? OriginalOf(ManifestEntry entry, ILibraryManager libraryManager)
+        {
+            if (!Guid.TryParse(entry.SeriesId, out var guid)) return null;
+            if (entry.InternalId > 0 && libraryManager.GetItemById(entry.InternalId) is BaseItem item && item.Id == guid) return item;
+            return libraryManager.GetItemById(guid);
+        }
+
+        private static List<BaseItem> EpisodesOf(ILibraryManager libraryManager, BaseItem series) =>
+            ItemsBelow(libraryManager, series)
+              .Where(e => e is Episode && !e.IsVirtualItem && !string.IsNullOrEmpty(e.Path) && e.IndexNumber.HasValue && !IsCopy(e))
               .OrderBy(e => e.ParentIndexNumber ?? 1).ThenBy(e => e.IndexNumber)
               .ToList();
 
@@ -256,6 +304,7 @@ namespace HomeScreenCompanion
         private static void WriteEpisodes(string seriesDir, BaseItem series, List<BaseItem> episodes)
         {
             var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var baseNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seriesName = SanitizeName(series.Name);
 
             foreach (var ep in episodes)
@@ -267,6 +316,7 @@ namespace HomeScreenCompanion
                 var baseName = $"{seriesName} S{season:00}E{number:00}" + (end.HasValue && end > number ? $"-E{end:00}" : "");
                 var strmPath = Path.Combine(seasonDir, baseName + ".strm");
                 if (!wanted.Add(strmPath)) continue; // another version of the same episode
+                baseNames.Add(baseName);
 
                 Directory.CreateDirectory(seasonDir);
                 var seasonNfo = Path.Combine(seasonDir, "season.nfo");
@@ -284,7 +334,7 @@ namespace HomeScreenCompanion
             foreach (var seasonDir in Directory.GetDirectories(seriesDir))
             {
                 foreach (var f in Directory.GetFiles(seasonDir))
-                    if (!wanted.Contains(f)) TryDelete(f);
+                    if (!wanted.Contains(f) && !CopyTracks.Keep(f, baseNames)) TryDelete(f);
                 if (Directory.GetFileSystemEntries(seasonDir).Length == 0)
                     try { Directory.Delete(seasonDir); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             }
@@ -381,7 +431,9 @@ namespace HomeScreenCompanion
         // ── Indexed copies: rank, ranked images, images linked from the originals ───────────
 
         // Pushes rank (SortName) and images onto the copies Emby has already indexed, so a new
-        // order or badge shows without waiting for a library scan. Safe to run repeatedly.
+        // order or badge shows without waiting for a library scan. Safe to run repeatedly. The caller
+        // runs ShowCopyStatus.Reconcile afterwards, once for all the lists it wrote (the copies need
+        // the ids they get here).
         internal static void ApplyIndexed(string folderPath, ILibraryManager libraryManager, IJsonSerializer jsonSerializer)
         {
             var manifest = ReadManifest(folderPath, jsonSerializer);
@@ -391,7 +443,7 @@ namespace HomeScreenCompanion
             var originalsByPath = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in manifest)
             {
-                var series = Guid.TryParse(entry.SeriesId, out var g) ? libraryManager.GetItemById(g) : null;
+                var series = OriginalOf(entry, libraryManager);
                 if (series == null) continue;
                 foreach (var ep in EpisodesOf(libraryManager, series))
                     originalsByPath[ep.Path] = ep;
@@ -408,10 +460,6 @@ namespace HomeScreenCompanion
 
             foreach (var copy in copies)
                 try { Refresh(copy, libraryManager, jsonSerializer, p => originalsByPath.TryGetValue(p, out var o) ? o : null); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-
-            // Keep top-list shows out of Favorites: the copies' watched status, filled in from the
-            // originals and back (ShowCopyStatus). After Refresh, which gives them their ids.
-            try { ShowCopyStatus.ReconcileFolder(folderPath); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
 
         // Brings one copy (series, season or episode) up to date with its original: rank, images
@@ -434,7 +482,7 @@ namespace HomeScreenCompanion
                 changed |= SetLocalImage(copy, ImageType.Primary, Path.Combine(seriesDir, PosterFileName));
                 changed |= SetLocalImage(copy, ImageType.Thumb, Path.Combine(seriesDir, ThumbFileName));
 
-                var original = Guid.TryParse(entry.SeriesId, out var g) ? libraryManager.GetItemById(g) : null;
+                var original = OriginalOf(entry, libraryManager);
                 bool idsChanged = false;
                 if (original != null)
                 {
@@ -488,9 +536,9 @@ namespace HomeScreenCompanion
 
         // ── Media info ───────────────────────────────────────────────────────────────────────
         // Emby never probes a .strm during a scan, so a copy episode would have no streams
-        // (resolution, audio and subtitle tracks on its page) until it is played. Movie copies
-        // get them from an ffprobe per item; episodes take them from the original instead,
-        // which gives the same result without probing every episode of every list.
+        // (resolution, audio and subtitle tracks on its page) until it is played. Copies take
+        // them from the original, which gives the same result without a probe per title; a movie
+        // copy is probed only when its film has no media info (MergeTopListVersionsTask.QueueStrmProbe).
 
         private static IItemRepository? _itemRepository;
         private static IMediaSourceManager? _mediaSourceManager;
@@ -516,10 +564,13 @@ namespace HomeScreenCompanion
         {
             if (_itemRepository == null || _mediaSourceManager == null) return false;
             var theirs = _mediaSourceManager.GetMediaStreams(original) ?? new List<MediaStream>();
-            if (theirs.Count == 0) return false;
             var mine = _mediaSourceManager.GetMediaStreams(copy) ?? new List<MediaStream>();
+            // External subtitles: next to the copy, or Emby empties it at its next refresh (CopyTracks).
+            theirs = CopyTracks.AddOwn(copy, mine, CopyTracks.Place(copy, original, theirs));
+            if (theirs.Count == 0) return false;
             if (StreamSignature(mine) == StreamSignature(theirs)) return false;
             _itemRepository.SaveMediaStreams(copy.InternalId, theirs, CancellationToken.None);
+            CopyTracks.DropOld(copy, mine, theirs);
             return true;
         }
 
@@ -573,15 +624,9 @@ namespace HomeScreenCompanion
             var seriesDir = seriesCopy.Path.TrimEnd(Path.DirectorySeparatorChar);
             var entry = ReadManifest(Path.GetDirectoryName(seriesDir) ?? "", jsonSerializer)
                 .FirstOrDefault(e => string.Equals(e.Folder, Path.GetFileName(seriesDir), StringComparison.OrdinalIgnoreCase));
-            var original = entry != null && Guid.TryParse(entry.SeriesId, out var g) ? libraryManager.GetItemById(g) : null;
+            var original = entry != null ? OriginalOf(entry, libraryManager) : null;
             if (original == null) return null;
-            return libraryManager.GetItemList(new InternalItemsQuery
-            {
-                AncestorIds = new[] { original.InternalId },
-                IncludeItemTypes = new[] { "Season" },
-                IndexNumber = season.IndexNumber,
-                Recursive = true
-            }).FirstOrDefault(s => !IsCopy(s));
+            return ItemsBelow(libraryManager, original).FirstOrDefault(s => s is Season && s.IndexNumber == season.IndexNumber && !IsCopy(s));
         }
 
         // Adds the original's images of the given types where the copy has none.
