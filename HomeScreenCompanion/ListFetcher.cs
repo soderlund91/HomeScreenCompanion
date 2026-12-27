@@ -118,14 +118,75 @@ namespace HomeScreenCompanion
             return all;
         }
 
+        // ── IMDb ids from TMDb ───────────────────────────────────────────────────────────────
+        // A TMDb list, and JSON entries with a TMDb id only, need a question to TMDb per title. One
+        // that is not answered (timeout, rate limit) must not take the title off the source: it is
+        // asked once more, then the id comes from what the list gave on its last good read
+        // (LastGoodLists) or from the library's own title with that TMDb id. Only a title neither of
+        // them knows is left out, which a title this source has already tagged is not.
+        private bool _tmdbSilent;                                       // a second try got no answer either: no more second tries
+        private Dictionary<string, List<ExternalItemDto>>? _lastRead;   // the last good read by TMDb id
+        private Func<string, string, string?>? _libraryImdb;            // (TMDb id, "movie"/"show") → IMDb id
+
+        // Asks for each entry (false: not answered), and returns the ones still without an answer.
+        private async Task<List<ExternalItemDto>> AskTmdb(string listUrl, List<ExternalItemDto> entries, Func<ExternalItemDto, Task<bool>> ask, CancellationToken cancellationToken)
+        {
+            async Task<List<ExternalItemDto>> Round(List<ExternalItemDto> ask1)
+            {
+                var told = await Task.WhenAll(ask1.Select(async i => (Item: i, Ok: await ask(i))));
+                return told.Where(x => !x.Ok).Select(x => x.Item).ToList();
+            }
+            var open = await Round(entries);
+            if (open.Count == 0) return open;
+            if (!_tmdbSilent)
+            {
+                await Task.Delay(2000, cancellationToken);
+                int before = open.Count;
+                open = await Round(open);
+                if (open.Count == before) _tmdbSilent = true;
+            }
+            return open.Where(i => !FillFromKnown(listUrl, i)).ToList();
+        }
+
+        private bool FillFromKnown(string listUrl, ExternalItemDto dto)
+        {
+            if (string.IsNullOrEmpty(dto.Tmdb)) return false;
+            if (_lastRead == null)
+                _lastRead = (LastGoodLists.Load(listUrl, _jsonSerializer)?.Items ?? new List<ExternalItemDto>())
+                    .Where(i => i != null && !string.IsNullOrEmpty(i.Tmdb) && !string.IsNullOrEmpty(i.Imdb))
+                    .GroupBy(i => i.Tmdb!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            // TMDb numbers movies and shows apart. Without a type only an id the list had once counts.
+            if (_lastRead.TryGetValue(dto.Tmdb!, out var had))
+            {
+                var same = had.Where(i => dto.Type == null || i.Type == dto.Type)
+                    .GroupBy(i => i.Imdb, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                if (same.Count == 1)
+                {
+                    dto.Imdb = same[0].Imdb;
+                    dto.Type = dto.Type ?? same[0].Type;
+                    return true;
+                }
+            }
+            var inLibrary = dto.Type == null ? null : _libraryImdb?.Invoke(dto.Tmdb!, dto.Type);
+            if (string.IsNullOrEmpty(inLibrary)) return false;
+            dto.Imdb = inLibrary!;
+            return true;
+        }
+
+        private static string UnansweredNote(int count) =>
+            $"{RunLog.Plural(count, "title")} left out: TMDb did not answer which IMDb id {(count == 1 ? "it has. It is" : "they have. They are")} asked for again next run";
+
         // With countsTowardLimit, limit is a number of hits instead of list entries: the list is read
         // (in order, up to the provider's cap) until that many distinct IMDb ids count, and the entries
         // up to and including the last hit are returned. Without it the first limit entries are returned.
         public async Task<List<ExternalItemDto>> FetchItems(string url, int limit, string traktClientId, string mdbApiKey, string tmdbApiKey, CancellationToken cancellationToken,
-            Func<ExternalItemDto, bool>? countsTowardLimit = null)
+            Func<ExternalItemDto, bool>? countsTowardLimit = null, Func<string, string, string?>? libraryImdb = null)
         {
             LastError = null;
             LastNote = null;
+            _tmdbSilent = false;
+            _lastRead = null;
+            _libraryImdb = libraryImdb;
             if (string.IsNullOrWhiteSpace(url)) return new List<ExternalItemDto>();
 
             // No more than the provider's cap is read, however high (or unset) Max items is.
@@ -388,6 +449,7 @@ namespace HomeScreenCompanion
             if (target.Error != null) { LastError = target.Error; return new List<ExternalItemDto>(); }
 
             var all = new List<ExternalItemDto>();
+            var unanswered = new HashSet<ExternalItemDto>();
             int page = 1;
             bool isToken = apiKey.Length > 100 || apiKey.Contains(".");
             bool useV4 = !string.IsNullOrEmpty(target.ListId);
@@ -478,40 +540,56 @@ namespace HomeScreenCompanion
                     : result.parts;
                 if (items == null || items.Count == 0) break;
 
-                // A page's IMDb ids are looked up side by side (one request per title), then read in list order.
-                var imdbIds = await Task.WhenAll(items.Select(item => TmdbImdbId(item, target, apiKey, isToken, cancellationToken)));
-                for (int k = 0; k < items.Count; k++)
+                var entries = items.Select(item =>
                 {
-                    var item = items[k];
                     var mediaType = target.MediaType ?? item.media_type;
                     var date = item.release_date ?? item.first_air_date;
-                    var dto = new ExternalItemDto
+                    return new ExternalItemDto
                     {
                         Name = (item.title ?? item.name)!,
                         Tmdb = item.id.ToString(),
-                        Imdb = imdbIds[k]!,
                         Type = mediaType == "tv" ? "show" : mediaType == "movie" ? "movie" : null,
                         Year = date != null && date.Length >= 4 && int.TryParse(date.Substring(0, 4), out var y) ? y : (int?)null
                     };
-
+                }).ToList();
+                // A page's IMDb ids are looked up side by side (one request per title), then read in list order.
+                foreach (var open in await AskTmdb(url, entries, dto => FillTmdbImdbId(dto, apiKey, isToken, cancellationToken), cancellationToken))
+                    unanswered.Add(open);
+                foreach (var dto in entries)
+                {
                     all.Add(dto);
-                    if (limit > 0 && all.Count >= limit) return all.Take(limit).ToList();
-                    if (hits != null && hits.See(dto)) return all;
+                    if (limit > 0 && all.Count >= limit) return Read(all.Take(limit).ToList());
+                    if (hits != null && hits.See(dto)) return Read(all);
                 }
 
                 if (page >= result.total_pages) break;
                 page++;
             }
 
-            return all;
+            return Read(all);
+
+            // The titles TMDb gave no answer for are said in the run log. Not one id known: the list
+            // was not read, which is a failure (Preserve keeps the titles), not a list without matches.
+            List<ExternalItemDto> Read(List<ExternalItemDto> read)
+            {
+                int open = read.Count(unanswered.Contains);
+                if (open == 0) return read;
+                if (read.All(i => string.IsNullOrEmpty(i.Imdb)))
+                {
+                    LastError = "TMDb did not answer which IMDb ids the titles have";
+                    return new List<ExternalItemDto>();
+                }
+                LastNote = LastNote == null ? UnansweredNote(open) : LastNote + "; " + UnansweredNote(open);
+                return read;
+            }
         }
 
-        private async Task<string?> TmdbImdbId(TmdbListItem item, TmdbApiTarget target, string apiKey, bool isToken, CancellationToken cancellationToken)
+        // The entry's IMDb id (none when TMDb has none, or does not know the title); false when TMDb did not answer.
+        private async Task<bool> FillTmdbImdbId(ExternalItemDto dto, string apiKey, bool isToken, CancellationToken cancellationToken)
         {
             try
             {
-                var type = target.MediaType ?? (item.media_type == "tv" ? "tv" : "movie");
-                var extUrl = $"https://api.themoviedb.org/3/{type}/{item.id}/external_ids";
+                var extUrl = $"https://api.themoviedb.org/3/{(dto.Type == "show" ? "tv" : "movie")}/{dto.Tmdb}/external_ids";
                 if (!isToken) extUrl += $"?api_key={apiKey}";
 
                 var extOptions = new HttpRequestOptions { Url = extUrl, CancellationToken = cancellationToken };
@@ -523,10 +601,15 @@ namespace HomeScreenCompanion
                 using (var extStream = await _httpClient.Get(extOptions))
                 {
                     var extIds = _jsonSerializer.DeserializeFromStream<TmdbExternalIds>(extStream);
-                    return extIds != null && !string.IsNullOrEmpty(extIds.imdb_id) ? extIds.imdb_id : null;
+                    if (!string.IsNullOrEmpty(extIds?.imdb_id)) dto.Imdb = extIds!.imdb_id!;
+                    return true;
                 }
             }
-            catch { return null; }
+            catch (Exception ex)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return StatusCode(ex) == 404;
+            }
         }
 
         // A plain JSON list from any other site: a top-level array, or an object with the list in
@@ -621,20 +704,26 @@ namespace HomeScreenCompanion
 
             // The IMDb ids of TMDb-only entries are asked 20 at a time, in list order, so a Max that
             // counts hits stops asking once it has them.
-            int ambiguous = 0, unanswered = 0;
+            int ambiguous = 0, unanswered = 0, noId = 0;
             var result = new List<ExternalItemDto>();
             try
             {
                 for (int start = 0; start < all.Count; start += 20)
                 {
                     var chunk = all.Skip(start).Take(20).ToList();
-                    var told = await Task.WhenAll(chunk.Where(i => string.IsNullOrEmpty(i.Imdb) && !string.IsNullOrEmpty(i.Tmdb))
-                        .Select(async i => (Item: i, Outcome: await FillImdbFromTmdb(i, tmdbApiKey, cancellationToken))));
                     // Left out for good: not tagged, and not on the Missing titles or their export either
                     // (they would take the TMDb id as a film).
-                    var leftOut = new HashSet<ExternalItemDto>(told.Where(x => x.Outcome != TmdbOnly.Kept).Select(x => x.Item));
-                    ambiguous += told.Count(x => x.Outcome == TmdbOnly.Ambiguous);
-                    unanswered += told.Count(x => x.Outcome == TmdbOnly.Unanswered);
+                    var leftOut = new HashSet<ExternalItemDto>();
+                    var open = await AskTmdb(url, chunk.Where(i => string.IsNullOrEmpty(i.Imdb) && !string.IsNullOrEmpty(i.Tmdb)).ToList(), async i =>
+                    {
+                        var outcome = await FillImdbFromTmdb(i, tmdbApiKey, cancellationToken);
+                        if (outcome == TmdbOnly.Ambiguous) lock (leftOut) leftOut.Add(i);
+                        return outcome != TmdbOnly.Unanswered;
+                    }, cancellationToken);
+                    ambiguous += leftOut.Count;
+                    unanswered += open.Count(i => i.Type == null);
+                    noId += open.Count(i => i.Type != null);
+                    foreach (var i in open) if (i.Type == null) leftOut.Add(i);
                     foreach (var dto in chunk)
                     {
                         if (leftOut.Contains(dto)) continue;
@@ -654,8 +743,14 @@ namespace HomeScreenCompanion
                 if (unanswered > 0)
                     notes.Add($"{RunLog.Plural(unanswered, "entry", "entries")} with a TMDb id only and no type left out: TMDb did not answer whether "
                         + "the id is a movie or a show. They are asked again next run; a type in the list (\"type\": \"movie\" or \"show\") avoids it");
+                if (noId > 0) notes.Add(UnansweredNote(noId));
                 if (notes.Count > 0) LastNote = string.Join("; ", notes);
                 // Nothing left: why, as the error of an unreadable list (Preserve keeps the last good one).
+                // The same when only titles without an answer are left: not one of them could be tagged.
+                if (noId > 0 && result.All(i => string.IsNullOrEmpty(i.Imdb))) result.Clear();
+                // Entries of unknown type and no earlier read of the list to know them by (a new address): they
+                // may be titles that have the tag, so with "Preserve" on this counts as a failed read too.
+                if (unanswered > 0 && (_lastRead?.Count ?? 0) == 0 && Plugin.Instance?.Configuration.PreserveTagsOnEmptyResult == true) result.Clear();
                 if (notes.Count > 0 && result.Count == 0) LastError = LastNote;
             }
         }
@@ -701,7 +796,7 @@ namespace HomeScreenCompanion
         // (1 point) agree better with the list's own is taken. A tie (also: the list gives neither) is
         // left out, so a list of shows never tags the film that has the same number.
         // Ambiguous when the entry was left out for that reason, Unanswered when TMDb did not answer
-        // (not "not found") so the type is not known: left out too (both said in LastNote).
+        // (not "not found"): see AskTmdb. What is left out is said in LastNote.
         private enum TmdbOnly { Kept, Ambiguous, Unanswered }
 
         private async Task<TmdbOnly> FillImdbFromTmdb(ExternalItemDto dto, string apiKey, CancellationToken cancellationToken)
@@ -715,7 +810,7 @@ namespace HomeScreenCompanion
                     if (!string.IsNullOrEmpty(ids?.imdb_id)) dto.Imdb = ids!.imdb_id!;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch { }
+                catch (Exception ex) { if (StatusCode(ex) != 404) return TmdbOnly.Unanswered; }
                 return TmdbOnly.Kept;
             }
 

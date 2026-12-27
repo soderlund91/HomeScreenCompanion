@@ -104,9 +104,10 @@ namespace HomeScreenCompanion
                 try { GentleMode.Timed("top-list copy save", () => libraryManager.UpdateItem(copy, copy.Parent, ItemUpdateType.MetadataEdit, null)); writes++; }
                 catch (Exception ex) { warn($"Top-list copy '{copy.Name}' could not be updated: {ex.Message}"); }
             }
+            bool lostStreams = false;
             try
             {
-                if (GentleMode.TimedIfWrote("top-list media streams", () => ShowTopList.CopyMediaStreams(copy, film))) writes++;
+                if (GentleMode.TimedIfWrote("top-list media streams", () => ShowTopList.CopyMediaStreams(copy, film, out lostStreams))) writes++;
             }
             catch (Exception ex) { warn($"Top-list copy '{copy.Name}': media info could not be copied: {ex.Message}"); }
             try
@@ -132,8 +133,9 @@ namespace HomeScreenCompanion
             }
             catch (Exception ex) { warn($"Top-list copy '{copy.Name}' could not be merged with '{target.Name}': {ex.Message}"); }
 
-            // Its film has no media info to copy (never probed): Emby probes the copy, at low priority.
-            if ((copy.RunTimeTicks ?? 0) <= 0 && MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, copy)) writes++;
+            // Its film has no media info to copy (never probed): Emby probes the copy, at low priority. Also
+            // when the copy lost its own to a downloaded subtitle.
+            if (((copy.RunTimeTicks ?? 0) <= 0 || lostStreams) && MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, copy, lostStreams: true)) writes++;
             return writes;
         }
 

@@ -551,6 +551,8 @@ namespace HomeScreenCompanion
 
         internal static bool SyncVideoInfo(BaseItem copy, BaseItem original)
         {
+            // Never probed: a copy that Emby has probed itself keeps its own (see CopyMediaStreams).
+            if (original.Width == 0 && original.Height == 0 && original.TotalBitrate == 0 && string.IsNullOrEmpty(original.Container)) return false;
             bool changed = false;
             if (copy.Container != original.Container) { copy.Container = original.Container; changed = true; }
             if (copy.Width != original.Width) { copy.Width = original.Width; changed = true; }
@@ -560,11 +562,28 @@ namespace HomeScreenCompanion
             return changed;
         }
 
-        internal static bool CopyMediaStreams(BaseItem copy, BaseItem original)
+        internal static bool CopyMediaStreams(BaseItem copy, BaseItem original) => CopyMediaStreams(copy, original, out _);
+
+        /// <summary>
+        /// lost: the copy's video and audio are gone and the original has none to give it, so Emby has
+        /// to probe the copy again. Emby empties them when a subtitle is downloaded to a copy (a .strm
+        /// is not probed at that refresh). Only then: an original that is a .strm itself often has none
+        /// saved, and its copies must not be probed every sync.
+        /// </summary>
+        internal static bool CopyMediaStreams(BaseItem copy, BaseItem original, out bool lost)
         {
+            lost = false;
             if (_itemRepository == null || _mediaSourceManager == null) return false;
             var theirs = _mediaSourceManager.GetMediaStreams(original) ?? new List<MediaStream>();
             var mine = _mediaSourceManager.GetMediaStreams(copy) ?? new List<MediaStream>();
+            // The original has no video or audio saved (at most a subtitle file next to it): a copy that
+            // Emby has probed itself keeps what it has.
+            if (theirs.All(s => s.IsExternal))
+            {
+                bool probed = mine.Any(s => !s.IsExternal);
+                lost = !probed && CopyTracks.HasOwn(copy, mine);
+                if (theirs.Count == 0 || probed) return false;
+            }
             // External subtitles: next to the copy, or Emby empties it at its next refresh (CopyTracks).
             theirs = CopyTracks.AddOwn(copy, mine, CopyTracks.Place(copy, original, theirs));
             if (theirs.Count == 0) return false;

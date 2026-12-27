@@ -87,10 +87,7 @@ namespace HomeScreenCompanion
         /// </summary>
         internal static List<MediaStream> AddOwn(BaseItem copy, List<MediaStream> before, List<MediaStream> streams)
         {
-            var folder = Path.GetDirectoryName(copy.Path) ?? "";
-            var own = before.Where(s => s.IsExternal && !string.IsNullOrEmpty(s.Path)
-                && string.Equals(Path.GetDirectoryName(s.Path), folder, StringComparison.Ordinal)
-                && File.Exists(s.Path) && !IsOurs(s.Path)).OrderBy(s => s.Path, StringComparer.Ordinal).ToList();
+            var own = OwnOf(copy, before).OrderBy(s => s.Path, StringComparer.Ordinal).ToList();
             if (own.Count == 0) return streams;
             var result = new List<MediaStream>(streams);
             int index = streams.Count == 0 ? 0 : streams.Max(s => s.Index) + 1;
@@ -101,6 +98,17 @@ namespace HomeScreenCompanion
                 result.Add(mine);
             }
             return result;
+        }
+
+        /// <summary>The copy has a track of its own (see AddOwn).</summary>
+        internal static bool HasOwn(BaseItem copy, List<MediaStream> streams) => OwnOf(copy, streams).Any();
+
+        private static IEnumerable<MediaStream> OwnOf(BaseItem copy, List<MediaStream> streams)
+        {
+            var folder = Path.GetDirectoryName(copy.Path) ?? "";
+            return streams.Where(s => s.IsExternal && !string.IsNullOrEmpty(s.Path)
+                && string.Equals(Path.GetDirectoryName(s.Path), folder, StringComparison.Ordinal)
+                && File.Exists(s.Path) && !IsOurs(s.Path));
         }
 
         /// <summary>Removes files HSC put next to the copy for tracks it no longer has (before: its streams until now).</summary>
@@ -132,8 +140,12 @@ namespace HomeScreenCompanion
             }
         }
 
-        /// <summary>A track file HSC put there, for a copy that is still wanted.</summary>
-        internal static bool Keep(string file, HashSet<string> baseNames) => IsOurs(file) && BelongsTo(file, baseNames);
+        private static readonly HashSet<string> SubtitleTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { ".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt", ".sup", ".smi" };
+
+        /// <summary>A track file HSC put there, or a subtitle downloaded to the copy, for a copy that is still wanted.</summary>
+        internal static bool Keep(string file, HashSet<string> baseNames) =>
+            (IsOurs(file) || SubtitleTypes.Contains(Path.GetExtension(file))) && BelongsTo(file, baseNames);
 
         // "<copy>.en.forced.srt" belongs to "<copy>" (names may have dots of their own).
         private static bool BelongsTo(string file, HashSet<string> baseNames)

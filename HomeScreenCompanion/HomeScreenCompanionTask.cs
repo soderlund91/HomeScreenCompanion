@@ -715,7 +715,7 @@ namespace HomeScreenCompanion
                         {
                             var fetchTimer = System.Diagnostics.Stopwatch.StartNew();
                             var items = await fetcher.FetchItems(tagConfig.Url!, effectiveLimit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, cancellationToken,
-                                CountsTowardLimit(imdbLookup, blacklist, passesFilters));
+                                CountsTowardLimit(imdbLookup, blacklist, passesFilters), LibraryImdb(imdbLookup));
                             fetchTimer.Stop();
                             fetchError = fetcher.LastError;
                             // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
@@ -2613,7 +2613,7 @@ namespace HomeScreenCompanion
                         int srcLimit = FetchLimit(src);
                         var fetchTimer = System.Diagnostics.Stopwatch.StartNew();
                         var items = await fetcher.FetchItems(src.Url, srcLimit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, cancellationToken,
-                            CountsTowardLimit(imdbLookup, blacklist, passesFilters));
+                            CountsTowardLimit(imdbLookup, blacklist, passesFilters), LibraryImdb(imdbLookup));
                         fetchTimer.Stop();
                         // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
                         // (see ListFetcher.LastNote): a warning, not a failure.
@@ -3631,7 +3631,7 @@ namespace HomeScreenCompanion
             if (!dryRun && _hsRows)
                 ManageHomeSections(config, cancellationToken, debug, new List<GroupRunStats> { gs }, tagName);
             else if (!dryRun)
-                RemoveDeletedGroupLeftovers(cancellationToken);
+                RemoveDeletedGroupLeftovers(config, cancellationToken);
             CleanupDisabledPlaylists(config, dryRun);
             SyncPlaylistTags(config, dryRun);
             // Only this group's own top-list (other lists are not fed by this tag).
@@ -3774,7 +3774,7 @@ namespace HomeScreenCompanion
                 else ManageHomeSections(config, cancellationToken, debug, new List<GroupRunStats> { gs }, tagName);
             }
             else if (!dryRun)
-                RemoveDeletedGroupLeftovers(cancellationToken);
+                RemoveDeletedGroupLeftovers(config, cancellationToken);
 
             gs.ElapsedMs = (long)(DateTime.Now - startTime).TotalMilliseconds;
             WriteSingleRunFooter(gs, startTime, dryRun, logMissing);
@@ -3988,19 +3988,27 @@ namespace HomeScreenCompanion
             (string.IsNullOrWhiteSpace(t.CollectionName) ? (t.Tag ?? "") : t.CollectionName).Trim();
 
         // Full run: removes the home rows and playlists of deleted groups (see RecordDeletedGroups).
-        // Returns the number of groups whose home rows were removed.
+        // Returns the number of groups whose home rows were removed. A row or playlist that a source
+        // tracks again (deleted, then brought back by a restored backup) is that source's: it only
+        // leaves the queue. Tracked by the run's settings or by those saved while it ran.
         private int _deletedGroupRowsRemoved;
 
-        private int RemoveDeletedGroupLeftovers(CancellationToken cancellationToken)
+        private int RemoveDeletedGroupLeftovers(PluginConfiguration config, CancellationToken cancellationToken)
         {
             DeletedGroupCleanup queue;
             lock (_deletedGroupsLock) queue = LoadDeletedGroups();
             if (queue.HomeRows.Count == 0 && queue.Playlists.Count == 0) return 0;
 
+            var current = new[] { config, Plugin.Instance?.Configuration }.SelectMany(c => c?.Tags?.ToList() ?? new List<TagConfig>()).ToList();
+            var trackedRows = new HashSet<string>(current.SelectMany(t => t.HomeSectionTracked?.ToList() ?? new List<HomeSectionTracking>())
+                .Select(r => HomeSectionSyncTask.NormId(r.UserId) + "|" + r.SectionId), StringComparer.OrdinalIgnoreCase);
+            var trackedPlaylists = new HashSet<string>(current.SelectMany(t => t.PlaylistMappings?.ToList() ?? new List<PlaylistMapping>())
+                .Select(m => HomeSectionSyncTask.NormId(m.PlaylistId)), StringComparer.OrdinalIgnoreCase);
+
             var failedRows = new List<RemovedHomeRow>();
             var failedPlaylists = new List<RemovedPlaylist>();
             int groupsWithRows = 0;
-            foreach (var byGroup in queue.HomeRows.GroupBy(r => r.GroupName))
+            foreach (var byGroup in queue.HomeRows.Where(r => !trackedRows.Contains(HomeSectionSyncTask.NormId(r.UserId) + "|" + r.SectionId)).GroupBy(r => r.GroupName))
             {
                 int n = 0;
                 foreach (var r in byGroup)
@@ -4027,7 +4035,7 @@ namespace HomeScreenCompanion
                 }
             }
 
-            foreach (var byGroup in queue.Playlists.GroupBy(p => p.GroupName))
+            foreach (var byGroup in queue.Playlists.Where(p => !trackedPlaylists.Contains(HomeSectionSyncTask.NormId(p.PlaylistId))).GroupBy(p => p.GroupName))
             {
                 int n = 0;
                 foreach (var p in byGroup)
@@ -5182,7 +5190,7 @@ namespace HomeScreenCompanion
             bool configChanged = false;
             var processedHsKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Also on a single-group run: a deleted group's row whose tag is gone would show every title.
-            _deletedGroupRowsRemoved = RemoveDeletedGroupLeftovers(cancellationToken);
+            _deletedGroupRowsRemoved = RemoveDeletedGroupLeftovers(config, cancellationToken);
             // The tags of the tag rows (see TagAnchor): kept on the anchor so they always exist.
             var anchoredTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // A source's row is never looked up among the top-lists' rows (see the title fallback below).
@@ -7114,6 +7122,28 @@ namespace HomeScreenCompanion
                 preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
         }
 
+        // The IMDb id of the library's own movie or show with a TMDb id, for a title TMDb gave no answer
+        // for (ListFetcher.AskTmdb). Read from the run's library scan the first time it is asked.
+        private static Func<string, string, string?> LibraryImdb(Dictionary<string, List<BaseItem>> imdbLookup)
+        {
+            var byTmdb = new Lazy<Dictionary<string, string?>>(() =>
+            {
+                var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in imdbLookup)
+                    foreach (var item in kv.Value)
+                    {
+                        var type = item is MediaBrowser.Controller.Entities.Movies.Movie ? "movie" : item is MediaBrowser.Controller.Entities.TV.Series ? "show" : null;
+                        var tmdb = type == null ? null : item.GetProviderId("Tmdb");
+                        if (string.IsNullOrEmpty(tmdb)) continue;
+                        // Two IMDb ids for one TMDb id: not known which one is right.
+                        var key = type + "|" + tmdb;
+                        map[key] = map.TryGetValue(key, out var had) && !string.Equals(had, kv.Key, StringComparison.OrdinalIgnoreCase) ? null : kv.Key;
+                    }
+                return map;
+            });
+            return (tmdb, type) => byTmdb.Value.TryGetValue(type + "|" + tmdb, out var imdb) ? imdb : null;
+        }
+
         // An external list entry counts toward the Limit when a usable copy of it is in the library.
         private static Func<ExternalItemDto, bool> CountsTowardLimit(Dictionary<string, List<BaseItem>> imdbLookup,
             HashSet<string> blacklist, Func<BaseItem, bool>? passesFilters)
@@ -8824,7 +8854,7 @@ namespace HomeScreenCompanion
             foreach (var item in items.Where(i => i is MediaBrowser.Controller.Entities.Movies.Movie).OrderBy(i => i.InternalId))
             {
                 if (!seenIds.Add(item.InternalId)) continue;
-                var key = VersionKey(item);
+                var key = FilmKey(item);
                 if (key == null) continue;
                 if (!byKey.TryGetValue(key, out var list)) byKey[key] = list = new List<BaseItem>();
                 list.Add(item);
@@ -8846,6 +8876,13 @@ namespace HomeScreenCompanion
             return !string.IsNullOrEmpty(imdb) ? "imdb:" + imdb
                 : !string.IsNullOrEmpty(item.PresentationUniqueKey) ? "puk:" + item.PresentationUniqueKey : null;
         }
+
+        /// <summary>
+        /// VersionKey where one copy per film is chosen (collection, ranked collection, top-list): the
+        /// versions a hand-picked or pinned film came in with are that film, also when one of them has
+        /// another IMDb id or none (TitleRefs.FilmOf, as in the playlist and PopularityCounter.FilmKeys).
+        /// </summary>
+        internal static string? FilmKey(BaseItem item) => VersionKey(TitleRefs.FilmOf(item));
 
         // A playlist or collection holds one version of a film; its other versions count as members too,
         // so a "Playlist:" / "Collection:" rule (or its "not in" form) treats the film as a whole.

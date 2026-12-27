@@ -216,11 +216,10 @@ namespace HomeScreenCompanion
                 {
                     // The list order is that of the first version listed; the version kept is the one
                     // ExtraVersionIds keeps.
-                    var imdb = item.GetProviderId("Imdb");
-                    var key = !string.IsNullOrEmpty(imdb) ? imdb : "id:" + item.InternalId;
+                    var key = HomeScreenCompanionTask.FilmKey(item) ?? "id:" + item.InternalId;
                     if (firstByKey.ContainsKey(key)) continue;
                     var keep = extra.Contains(item.InternalId)
-                        ? real.Where(r => r is Movie && string.Equals(r.GetProviderId("Imdb"), imdb, StringComparison.OrdinalIgnoreCase) && !extra.Contains(r.InternalId)).FirstOrDefault() ?? item
+                        ? real.Where(r => r is Movie && string.Equals(HomeScreenCompanionTask.FilmKey(r), key, StringComparison.OrdinalIgnoreCase) && !extra.Contains(r.InternalId)).FirstOrDefault() ?? item
                         : item;
                     firstByKey[key] = keep;
                     if (!string.IsNullOrEmpty(keep.Path)) movies.Add(keep);
@@ -390,13 +389,13 @@ namespace HomeScreenCompanion
         }
 
         // Copies whose film had no media info to copy (never probed) get a probe instead, so they
-        // still get a runtime. Called after the collection is updated: a probe still running saves
+        // still get a runtime (or lost streams the film cannot give back). Called after the collection is updated: a probe still running saves
         // the item it loaded and would drop a membership added meanwhile.
         internal static void Probe(List<BaseItem>? copies, IProviderManager providerManager, IFileSystem fileSystem, CancellationToken cancellationToken = default)
         {
             foreach (var c in copies ?? new List<BaseItem>())
             {
-                if (MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, c))
+                if (MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, c, lostStreams: true))
                     GentleMode.Wrote(cancellationToken);
             }
         }
@@ -495,11 +494,11 @@ namespace HomeScreenCompanion
                 try { GentleMode.Timed("copy save", () => libraryManager.UpdateItem(copy, copy.Parent, ItemUpdateType.MetadataEdit, null)); writes++; }
                 catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}' could not be updated: {ex.Message}"); }
             }
-            bool needsProbe = false;
+            bool needsProbe = false, lostStreams = false;
             try
             {
-                if (GentleMode.TimedIfWrote("media streams", () => ShowTopList.CopyMediaStreams(copy, film))) writes++;
-                needsProbe = (copy.RunTimeTicks ?? 0) <= 0;
+                if (GentleMode.TimedIfWrote("media streams", () => ShowTopList.CopyMediaStreams(copy, film, out lostStreams))) writes++;
+                needsProbe = (copy.RunTimeTicks ?? 0) <= 0 || lostStreams;
             }
             catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}': media info could not be copied: {ex.Message}"); needsProbe = (copy.RunTimeTicks ?? 0) <= 0; }
             try

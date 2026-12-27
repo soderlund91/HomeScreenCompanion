@@ -12,7 +12,7 @@ namespace HomeScreenCompanion
     /// "Prioritize high quality" (PrioritizeHighQuality, Settings > Advanced Settings, off by
     /// default, owner 2026-11-24). A film can be in the library more than once: versions Emby merged,
     /// or separate items in different libraries (a 4K and a 1080p library). They are one film when
-    /// they share the IMDb id (else Emby's PresentationUniqueKey, HomeScreenCompanionTask.VersionKey).
+    /// they share the IMDb id (else Emby's PresentationUniqueKey, HomeScreenCompanionTask.VersionKey, FilmKey).
     /// Tags go on every copy. The places that hold one copy per film (a collection, a ranked
     /// collection, a playlist, a movie top-list) take the lowest id or the first one listed; with the
     /// setting on they take the best copy: the higher resolution, then Dolby Vision over HDR over
@@ -97,7 +97,7 @@ namespace HomeScreenCompanion
             foreach (var item in items)
             {
                 if (!(item is Movie)) continue;
-                var key = HomeScreenCompanionTask.VersionKey(item);
+                var key = HomeScreenCompanionTask.FilmKey(item);
                 if (key == null) continue;
                 if (!byKey.TryGetValue(key, out var list)) byKey[key] = list = new List<BaseItem>();
                 if (!list.Any(l => l.InternalId == item.InternalId)) list.Add(item);
@@ -106,7 +106,7 @@ namespace HomeScreenCompanion
             var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in items)
             {
-                var key = item is Movie ? HomeScreenCompanionTask.VersionKey(item) : null;
+                var key = item is Movie ? HomeScreenCompanionTask.FilmKey(item) : null;
                 if (key == null) { result.Add(item); continue; }
                 if (!done.Add(key)) continue;
                 result.Add(Pick(byKey[key], true));

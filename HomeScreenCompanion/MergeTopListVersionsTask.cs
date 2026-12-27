@@ -43,12 +43,13 @@ namespace HomeScreenCompanion
         // the .strm target at low priority (EnableRemoteContentProbe: .strm targets are skipped
         // during a normal library scan). Returns true when it wrote or queued something.
         internal static bool QueueStrmProbe(IProviderManager providerManager, IFileSystem fileSystem, BaseItem li,
-            ILibraryManager? libraryManager = null, BaseItem? film = null)
+            ILibraryManager? libraryManager = null, BaseItem? film = null, bool lostStreams = false)
         {
             if (providerManager == null || fileSystem == null || li == null) return false;
             // Already has a real runtime → nothing to fix. Makes this safe to call repeatedly
             // (e.g. from the post-creation poll loop) without re-probing healthy items.
-            if ((li.RunTimeTicks ?? 0) > 0) return false;
+            // lostStreams: it has a runtime but its streams are gone (ShowTopList.CopyMediaStreams).
+            if (!lostStreams && (li.RunTimeTicks ?? 0) > 0) return false;
             if (libraryManager != null && film != null && CopyMediaInfo(libraryManager, li, film)) return true;
             try
             {
