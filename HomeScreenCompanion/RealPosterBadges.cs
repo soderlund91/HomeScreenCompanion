@@ -165,12 +165,15 @@ namespace HomeScreenCompanion
                         }
                     }
 
+                    // Only a manual list has the ranks in its nfo files; a source's list keeps them in its history.
+                    var ranks = TopListHistory.Ranks(tl.TagName, json);
                     foreach (var strm in TopListFiles.Strms(folder))
                     {
                         try
                         {
-                            if (!int.TryParse(TopListFiles.RankIn(strm), out var rank)) continue;
                             if (!byPath!.TryGetValue(File.ReadAllText(strm).Trim(), out var movie)) continue;
+                            if (!int.TryParse(TopListFiles.RankIn(strm), out var rank)
+                                && !ranks.TryGetValue(movie.Id.ToString("N"), out rank)) continue;
                             var key = KeyOf(movie);
                             if (key != null && byKey!.TryGetValue(key, out var versions))
                                 foreach (var v in versions) Add(v, rank, label, size, corner);

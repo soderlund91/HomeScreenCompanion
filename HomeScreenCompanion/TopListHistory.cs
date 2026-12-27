@@ -104,6 +104,19 @@ namespace HomeScreenCompanion
             }
         }
 
+        /// <summary>The list's ranking as last written: item id (no dashes) → rank. Empty when it has none.</summary>
+        internal static Dictionary<string, int> Ranks(string listName, IJsonSerializer json)
+        {
+            var path = FileFor(listName, ".json");
+            try
+            {
+                lock (Gate)
+                    if (File.Exists(path)) return json.DeserializeFromFile<HistoryFile>(path)?.Current ?? new Dictionary<string, int>();
+            }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            return new Dictionary<string, int>();
+        }
+
         private static string FileFor(string? listName, string suffix)
         {
             var dir = Path.Combine(Plugin.Instance!.DataFolderPath, "toplist_history");

@@ -3041,8 +3041,12 @@ public class HomeScreenCompanionService : IService
                 foreach (var kv in labels) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
                 TopListFiles.CleanUp(folderPath, labels);
                 foreach (var entry in selected)
+                {
+                    // A film that is new on the list has no folder yet, and File.Delete fails without one.
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
                     foreach (var suffix in new[] { ".strm", ".nfo", ".jpg", "-thumb.jpg" })
                         File.Delete(entry.Files + suffix);
+                }
 
                 // Second pass: write .strm, .nfo and ranked poster
                 int digits = Math.Max(2, selected.Count.ToString().Length);
@@ -3058,7 +3062,6 @@ public class HomeScreenCompanionService : IService
                 {
                     count++;
                     var sortPrefix = count.ToString().PadLeft(digits, '0');
-                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
                     File.WriteAllText(entry.Files + ".nfo", BuildTopListNfo(entry.Item, sortPrefix));
                     WriteRankedImages(entry.Item, count, entry.Files, look, tempDir, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
                     // .strm last: the folder is a watched library, and Emby creates the item the
@@ -3660,8 +3663,12 @@ public class HomeScreenCompanionService : IService
                 foreach (var kv in labels) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
                 TopListFiles.CleanUp(folderPath, labels);
                 foreach (var entry in selected)
+                {
+                    // A film that is new on the list has no folder yet, and File.Delete fails without one.
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
                     foreach (var suffix in new[] { ".strm", ".nfo", ".jpg", "-thumb.jpg" })
                         File.Delete(entry.Files + suffix);
+                }
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
                 int count  = 0;
@@ -3676,7 +3683,6 @@ public class HomeScreenCompanionService : IService
                 {
                     count++;
                     var sortPrefix = count.ToString().PadLeft(digits, '0');
-                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
                     File.WriteAllText(entry.Files + ".nfo", BuildTopListNfo(entry.Item, sortPrefix));
                     WriteRankedImages(entry.Item, count, entry.Files, look, tempDir2, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
                     // .strm last — see PrepareTopListFolderRequest handler.
