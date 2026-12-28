@@ -2195,6 +2195,19 @@
 
                 <div class="advanced-section settings-panel" style="margin-bottom: 15px;">
                     <div class="advanced-header settings-panel-toggle">
+                        <i class="md-icon hsc-panel-icon">groups</i>
+                        <span class="hsc-title">User groups</span>
+                        <i class="md-icon settings-panel-chevron" style="margin-left: auto; transition: transform 0.2s;">expand_more</i>
+                    </div>
+                    <div class="advanced-body settings-panel-body" style="display:none;">
+                        <div class="fieldDescription" style="margin-top: 4px; margin-bottom: 10px;">Users you often pick together, such as Family or Kids. Every list where you pick users gets a row <em>Add group</em>: click a group to tick its users, and click it again to untick them (users who are also in another ticked group stay). A group is only a shortcut: changing it later does not change who is picked anywhere.</div>
+                        <div id="userGroupList"></div>
+                        <button type="button" is="emby-button" id="btnAddUserGroup" class="raised btn-neutral"><i class="md-icon" style="margin-right:5px;">add</i><span>New group</span></button>
+                    </div>
+                </div>
+
+                <div class="advanced-section settings-panel" style="margin-bottom: 15px;">
+                    <div class="advanced-header settings-panel-toggle">
                         <i class="md-icon hsc-panel-icon">settings</i>
                         <span class="hsc-title">Settings</span>
                         <i class="md-icon settings-panel-chevron" style="margin-left: auto; transition: transform 0.2s;">expand_more</i>
@@ -2286,19 +2299,6 @@
                                 <span>If you save recordings in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch, not only the recordings.</span>
                             </div>
                         </div>
-                    </div>
-                </div>
-
-                <div class="advanced-section settings-panel" style="margin-bottom: 15px;">
-                    <div class="advanced-header settings-panel-toggle">
-                        <i class="md-icon hsc-panel-icon">groups</i>
-                        <span class="hsc-title">User groups</span>
-                        <i class="md-icon settings-panel-chevron" style="margin-left: auto; transition: transform 0.2s;">expand_more</i>
-                    </div>
-                    <div class="advanced-body settings-panel-body" style="display:none;">
-                        <div class="fieldDescription" style="margin-top: 4px; margin-bottom: 10px;">Users you often pick together, such as Family or Kids. Every list where you pick users gets a row <em>Add group</em>: click a group to tick its users, and click it again to untick them (users who are also in another ticked group stay). A group is only a shortcut: changing it later does not change who is picked anywhere.</div>
-                        <div id="userGroupList"></div>
-                        <button type="button" is="emby-button" id="btnAddUserGroup" class="raised btn-neutral"><i class="md-icon" style="margin-right:5px;">add</i><span>New group</span></button>
                     </div>
                 </div>
 
@@ -3509,7 +3509,7 @@
                     <i class="md-icon help-feat-icon">tune</i>
                     <div><strong>Basic / Advanced</strong> — The switch at the top right of the page. <em>Basic</em> hides the settings for power users, such as the TV show level, tag images, priority override, the Blacklist tab and the look of home rows (card size, scroll direction …). Each of them is marked <em>Advanced</em>. One you already use stays visible in Basic; set it back to its default and save, and it is hidden. <em>Advanced</em> shows them all. Nothing is switched off by choosing Basic.</div>
                 </div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">The <strong>Settings</strong> tab has six panels: <em>External list settings</em>, <em>AI Settings</em>, <em>Settings</em>, <em>User groups</em>, <em>Advanced Settings</em> and <em>Backup &amp; Restore</em>. Click <strong>Save Settings</strong> after a change.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">The <strong>Settings</strong> tab has six panels: <em>External list settings</em>, <em>AI Settings</em>, <em>User groups</em>, <em>Settings</em>, <em>Advanced Settings</em> and <em>Backup &amp; Restore</em>. Click <strong>Save Settings</strong> after a change.</div>
                 <div class="hsc-eyebrow" style="margin:14px 0 8px;">External list settings</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">key</i>
@@ -3562,6 +3562,12 @@
                     <div><strong>API key visibility</strong> — All API key fields are hidden by default for security. Tick the <em>Show</em> checkbox next to a field to reveal the value. The checkbox resets to hidden every time you open the settings page.</div>
                 </div>
 
+                <div class="hsc-eyebrow" style="margin:18px 0 8px;">User groups</div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">groups</i>
+                    <div><strong>User groups</strong> — Users you often pick together, such as Family or Kids. Click <em>New group</em>, give it a name and tick its users; a user can be in several groups. Every list where you pick users (a source's home row and playlist, top-lists, Your Next Watch, Copy &amp; Sync, Continue Watching bump) then has a row <em>Add group</em> under <em>Select only</em>. Click a group to tick its users: the users already ticked stay, so you can add several groups. When all of a group's users are ticked the group is marked with a check, and a click unticks them, except users who are also in another group that is marked: they stay ticked. A group is only a shortcut: a source does not remember it, so changing or deleting a group later does not change who is picked anywhere. Save the settings before you use a new or changed group.</div>
+                </div>
+
                 <div class="hsc-eyebrow" style="margin:18px 0 8px;">Settings</div>
                 <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">General settings under <em>Settings</em> in the <strong>Settings</strong> tab. Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
@@ -3589,11 +3595,6 @@
                     <div><strong>Hide Live TV recordings</strong> <span style="opacity:0.6;">(Features)</span> — Off by default. Keeps Live TV recordings out of Your Next Watch: they are never picked and don't count as taste. A recording is anything in the recording folders chosen under Live TV in Emby's settings, or in Emby's default recording folder. If recordings are saved in the same library as your other movies or shows, everything in that library is hidden from Your Next Watch.</div>
                 </div>
 
-                <div class="hsc-eyebrow" style="margin:18px 0 8px;">User groups</div>
-                <div class="help-feature-row">
-                    <i class="md-icon help-feat-icon">groups</i>
-                    <div><strong>User groups</strong> — Users you often pick together, such as Family or Kids. Click <em>New group</em>, give it a name and tick its users; a user can be in several groups. Every list where you pick users (a source's home row and playlist, top-lists, Your Next Watch, Copy &amp; Sync, Continue Watching bump) then has a row <em>Add group</em> under <em>Select only</em>. Click a group to tick its users: the users already ticked stay, so you can add several groups. When all of a group's users are ticked the group is marked with a check, and a click unticks them, except users who are also in another group that is marked: they stay ticked. A group is only a shortcut: a source does not remember it, so changing or deleting a group later does not change who is picked anywhere. Save the settings before you use a new or changed group.</div>
-                </div>
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
                 <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are all shown in both <em>Basic</em> and <em>Advanced</em>. Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">

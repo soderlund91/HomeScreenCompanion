@@ -374,6 +374,10 @@ Fill in only the AI you use. A cloud AI is paid per call, and a cheap, fast mode
 
 All key fields are hidden by default. Tick **Show** next to a field to see its value.
 
+### Settings tab → User groups
+
+Users you often pick together, such as Family or Kids. Every list where you pick users then has an **Add group** row: click a group to tick its users, and click it again to untick them. A group is only a shortcut, so changing it later does not change who is picked on your sources.
+
 ### Settings tab → Settings
 
 | Setting | Default | What it does |
@@ -386,10 +390,6 @@ All key fields are hidden by default. Tick **Show** next to a field to see its v
 | **Hide HSC libraries** | On | Keeps the libraries the plugin creates (top-lists, ranked collections) out of the sidebar, My Media and Latest. Their rows and collections still show. |
 | **Show missing titles** | Off | Adds the **Missing** tab. Syncs can take longer, most of all the first one. Missing episodes need a TMDb key. |
 | **Hide Live TV recordings** | Off | Keeps Live TV recordings out of Your Next Watch. If recordings are saved in the same library as other titles, everything in that library is left out. |
-
-### Settings tab → User groups
-
-Users you often pick together, such as Family or Kids. Every list where you pick users then has an **Add group** row: click a group to tick its users, and click it again to untick them. A group is only a shortcut, so changing it later does not change who is picked on your sources.
 
 ### Settings tab → Advanced Settings
 

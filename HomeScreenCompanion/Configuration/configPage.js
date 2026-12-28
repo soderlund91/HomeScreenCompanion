@@ -15601,8 +15601,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // ── Welcome tour ──
     // Steps through the page with the rest dimmed: a "hole" around the part explained and a card
     // with the text. Opens by itself the first time the page is shown (WelcomeTourSeen), and from
-    // the Tour button. Nothing is changed: it switches tabs, shows the page in Basic and adds a demo
-    // source card (never saved, see getUiConfig), and puts it all back when it closes.
+    // the Tour button. Nothing is changed: it switches tabs, shows the page in Basic, folds what is open
+    // and adds a demo source card (never saved, see getUiConfig), and puts it all back when it closes.
     var _tour = null;
     // Help > Guides: links to forum posts that explain things, kept on the GitHub wiki.
     var GUIDES_URL = 'https://github.com/soderlund91/HomeScreenCompanion/wiki/Community-guides';
@@ -15645,6 +15645,29 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function tourRemoveDemo(view) {
         var row = tourDemoRow(view);
         if (row) { row.remove(); setTimeout(checkFormState, 0); }
+    }
+
+    // Panels and cards that are open are folded while the tour runs, or the hole would go around
+    // everything in them. Open again when it closes (tourUnfold). A Copy & Sync profile stays as it is:
+    // its step shows what is in it, at a fixed height.
+    function tourFold(view) {
+        view.querySelectorAll('.settings-panel > .settings-panel-body, .tag-row > .tag-body').forEach(function (body) {
+            var box = body.parentElement;
+            if (body.style.display === 'none' || body.closest('.hsc-tour-demo') || box.classList.contains('hsc-profile')) return;
+            var icon = box.querySelector('.settings-panel-chevron, .expand-icon');
+            _tour.folded.push({ body: body, display: body.style.display, icon: icon, turn: icon && icon.style.transform, text: icon && icon.textContent });
+            body.style.display = 'none';
+            if (!icon) return;
+            if (icon.classList.contains('expand-icon')) icon.textContent = 'expand_more';
+            else icon.style.transform = '';
+        });
+    }
+
+    function tourUnfold(folded) {
+        folded.forEach(function (f) {
+            f.body.style.display = f.display;
+            if (f.icon) { f.icon.style.transform = f.turn; f.icon.textContent = f.text; }
+        });
     }
 
     var TOUR_STEPS = [
@@ -15775,10 +15798,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
           html: '<p>Lists from Trakt and TMDb need a free API key. MDBList needs one only for private lists. Open a provider to add its key; the text under the field links to where you get one.</p>' },
         { page: 'Settings', target: tourSettingsPanel('AI Settings'), icon: 'auto_awesome', title: 'AI',
           html: '<p>For the source type AI created list: add a key for Gemini, OpenAI or Claude, a connection to another service that works like OpenAI, or the address of your own Ollama server.</p>' },
-        { page: 'Settings', target: function (view) { return ['Settings', 'User groups', 'Advanced Settings'].map(function (t) { return tourSettingsPanel(t)(view); }); },
-          icon: 'settings', title: 'Settings, User groups and Advanced Settings',
-          html: '<ul><li><strong>Settings</strong>: how runs behave, and features like the <strong>Missing</strong> tab.</li>' +
-                '<li><strong>User groups</strong>: users you often pick together, such as Family or Kids, ticked with one click in every user list.</li>' +
+        { page: 'Settings', target: function (view) { return ['User groups', 'Settings', 'Advanced Settings'].map(function (t) { return tourSettingsPanel(t)(view); }); },
+          icon: 'settings', title: 'User groups, Settings and Advanced Settings',
+          html: '<ul><li><strong>User groups</strong>: users you often pick together, such as Family or Kids, ticked with one click in every user list.</li>' +
+                '<li><strong>Settings</strong>: how runs behave, and features like the <strong>Missing</strong> tab.</li>' +
                 '<li><strong>Advanced Settings</strong>: troubleshooting (extended log, dry run) and more niche features.</li></ul>' },
         { page: 'Settings', target: function (view) {
               var h = Array.from(view.querySelectorAll('#tabSettings h3.hsc-title')).filter(function (x) { return /Backup/.test(x.textContent); })[0];
@@ -15796,7 +15819,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var activeTab = view.querySelector('.page-tab-btn.active');
         var activeSub = view.querySelector('.hsc-sub-tab-btn.active');
         _tour = {
-            view: view, i: -1, waitSince: 0, auto: !!auto,
+            view: view, i: -1, waitSince: 0, auto: !!auto, folded: [],
             prevLevel: settingsLevel,
             prevTab: activeTab ? activeTab.getAttribute('data-page-tab') : 'TagCollection',
             prevSub: activeSub ? activeSub.getAttribute('data-hsc-tab') : 'manage'
@@ -15855,6 +15878,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var help = view.querySelector('#helpModalOverlay');
         if (help) help.classList.remove('modal-visible');
         tourRemoveDemo(view);
+        tourUnfold(t.folded);
         if (t.prevLevel !== settingsLevel) setSettingsLevel(view, t.prevLevel, false);
         _tour = null;
         if (view._hscShowPageTab) view._hscShowPageTab(t.prevTab);
@@ -15903,6 +15927,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         } else {
             tourRemoveDemo(view);
         }
+        tourFold(view);
         _tour.i = i; _tour.dir = dir; _tour.waitSince = Date.now(); _tour.scrolled = false;
         tourRenderCard(step, i);
         tourPlace();
