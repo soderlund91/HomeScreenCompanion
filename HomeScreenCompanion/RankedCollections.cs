@@ -466,14 +466,22 @@ namespace HomeScreenCompanion
             if (changed) SaveSorted(sorted);
         }
 
-        // Rank as locked SortName, the real film's images, metadata and media info (one save),
-        // merged as a version. Returns whether the rank changed, how many writes it made (for
-        // GentleMode) and whether the copy still needs a probe (its film has no media info).
-        private static (bool Reranked, int Writes, bool NeedsProbe) PrepareCopy(BaseItem copy, BaseItem film, string rank, ILibraryManager libraryManager, RunLog log, CancellationToken cancellationToken)
+        // Each copy's place (by path), as the last sync gave it, for RankedCopyGuard: a save from an
+        // object read before the sync takes the place too. Lost on restart: the next sync sets it.
+        private static readonly Dictionary<string, string> Ranks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        internal static string? RankOf(string? path)
         {
-            bool changed = false, reranked = false;
-            int writes = 0;
-            if (!string.Equals(copy.SortName, rank, StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(path)) return null;
+            lock (Ranks) return Ranks.TryGetValue(path!, out var r) ? r : null;
+        }
+
+        /// <summary>Gives the copy its place (null = not known, left as it is) and the film's images,
+        /// text and media info. True when the copy has to be saved.</summary>
+        internal static bool BringInLine(BaseItem copy, BaseItem film, string? rank, out bool reranked)
+        {
+            bool changed = reranked = false;
+            if (rank != null && !string.Equals(copy.SortName, rank, StringComparison.Ordinal))
             {
                 copy.SortName = rank;
                 changed = reranked = true;
@@ -492,7 +500,17 @@ namespace HomeScreenCompanion
             // runtime is marked played when stopped instead of getting a resume point).
             changed |= ShowTopList.SyncMetadata(copy, film, isSeries: true);
             changed |= ShowTopList.SyncVideoInfo(copy, film);
-            if (changed)
+            return changed;
+        }
+
+        // Rank as locked SortName, the real film's images, metadata and media info (one save),
+        // merged as a version. Returns whether the rank changed, how many writes it made (for
+        // GentleMode) and whether the copy still needs a probe (its film has no media info).
+        private static (bool Reranked, int Writes, bool NeedsProbe) PrepareCopy(BaseItem copy, BaseItem film, string rank, ILibraryManager libraryManager, RunLog log, CancellationToken cancellationToken)
+        {
+            int writes = 0;
+            lock (Ranks) Ranks[copy.Path] = rank;
+            if (BringInLine(copy, film, rank, out bool reranked))
             {
                 try { GentleMode.Timed("copy save", () => libraryManager.UpdateItem(copy, copy.Parent, ItemUpdateType.MetadataEdit, null)); writes++; }
                 catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}' could not be updated: {ex.Message}"); }

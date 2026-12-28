@@ -22,11 +22,13 @@ namespace HomeScreenCompanion
     /// that way until the next full sync, and dropped out again after the next play.
     ///
     /// Triggers: an update of a ranked copy, a play / played mark of a copy or of its film, and a
-    /// copy taken out of a collection. They are collected and checked once they go quiet (Emby may
-    /// still save the copy shortly after playback stops), and every copy that needed a fix is
-    /// checked once more a little later. The check is state-based (is the copy in its collection,
-    /// is it a version of its film, does it show its film's image files, has it a cast), so the updates it makes itself end in a check that changes
-    /// nothing. It waits while a sync runs: the sync sets the same things itself.
+    /// copy taken out of a collection. Each is checked once it has been quiet for a while itself
+    /// (Emby may still save the copy shortly after playback stops; other copies may be saved all the
+    /// time meanwhile: a plugin that reads every new .strm takes one after the other for half an hour
+    /// in a long list), and every copy that needed a fix is checked once more a little later. The
+    /// check is state-based (is the copy in its collection, is it a version of its film, has it its
+    /// place, its film's image files and text, a cast), so the updates it makes itself end in a check
+    /// that changes nothing. It waits while a sync runs: the sync sets the same things itself.
     /// </summary>
     internal static class RankedCopyGuard
     {
@@ -37,8 +39,13 @@ namespace HomeScreenCompanion
         private static readonly TimeSpan QuietDelay = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan RecheckDelay = TimeSpan.FromMinutes(2);
         private static readonly object _lock = new object();
-        private static readonly HashSet<long> _pendingCopies = new HashSet<long>();
-        private static readonly HashSet<string> _pendingImdbs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // What to check, and when: its last trigger + the delay.
+        private static readonly Dictionary<long, DateTime> _pendingCopies = new Dictionary<long, DateTime>();
+        private static readonly Dictionary<string, DateTime> _pendingImdbs = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        // Another plugin that saves the copy again after every fix gets the last word after this many.
+        private const int MaxRepairs = 5;
+        private static readonly TimeSpan RepairWindow = TimeSpan.FromHours(6);
+        private static readonly Dictionary<long, (int Count, DateTime Last)> _repairs = new Dictionary<long, (int, DateTime)>();
         private static Timer? _timer;
         private static int _running;
 
@@ -56,7 +63,7 @@ namespace HomeScreenCompanion
         internal static void QueueCopy(BaseItem? item)
         {
             if (item == null || !(item is Movie) || !RankedCollections.IsRankedCopy(item) || !Enabled) return;
-            lock (_lock) { _pendingCopies.Add(item.InternalId); Arm(QuietDelay); }
+            lock (_lock) { _pendingCopies[item.InternalId] = DateTime.UtcNow + QuietDelay; Arm(); }
         }
 
         /// <summary>A real film was played or marked played: check its ranked copies.</summary>
@@ -66,12 +73,16 @@ namespace HomeScreenCompanion
             if (RankedCollections.IsRankedCopy(item)) { QueueCopy(item); return; }
             var imdb = item.GetProviderId("Imdb");
             if (string.IsNullOrEmpty(imdb)) return;
-            lock (_lock) { _pendingImdbs.Add(imdb!); Arm(QuietDelay); }
+            lock (_lock) { _pendingImdbs[imdb!] = DateTime.UtcNow + QuietDelay; Arm(); }
         }
 
-        // Caller holds _lock.
-        private static void Arm(TimeSpan delay)
+        // The timer fires when the first of them is due (not sooner than min). Caller holds _lock.
+        private static void Arm(TimeSpan? min = null)
         {
+            if (_pendingCopies.Count + _pendingImdbs.Count == 0) return;
+            var delay = _pendingCopies.Values.Concat(_pendingImdbs.Values).Min() - DateTime.UtcNow;
+            var least = min ?? TimeSpan.FromSeconds(1);
+            if (delay < least) delay = least;
             if (_timer == null) _timer = new Timer(_ => Flush(), null, delay, Timeout.InfiniteTimeSpan);
             else _timer.Change(delay, Timeout.InfiniteTimeSpan);
         }
@@ -88,8 +99,11 @@ namespace HomeScreenCompanion
             long[] copyIds; string[] imdbs;
             lock (_lock)
             {
-                copyIds = _pendingCopies.ToArray(); _pendingCopies.Clear();
-                imdbs = _pendingImdbs.ToArray(); _pendingImdbs.Clear();
+                var now = DateTime.UtcNow;
+                copyIds = _pendingCopies.Where(p => p.Value <= now).Select(p => p.Key).ToArray();
+                imdbs = _pendingImdbs.Where(p => p.Value <= now).Select(p => p.Key).ToArray();
+                foreach (var id in copyIds) _pendingCopies.Remove(id);
+                foreach (var id in imdbs) _pendingImdbs.Remove(id);
             }
             Task.Run(() =>
             {
@@ -116,15 +130,34 @@ namespace HomeScreenCompanion
                     bool dry = DryRun.On;
                     foreach (var id in ids)
                     {
+                        if (OftenRepaired(id)) continue;
                         try { if (Heal(id, dry)) fixedIds.Add(id); }
                         catch (Exception ex) { _logger?.Warn($"[Ranked] Ranked copy {id} could not be checked: {ex.Message}"); }
                     }
                     if (fixedIds.Count > 0)
-                        lock (_lock) { foreach (var id in fixedIds) _pendingCopies.Add(id); Arm(RecheckDelay); }
+                        lock (_lock)
+                        {
+                            var now = DateTime.UtcNow;
+                            foreach (var id in fixedIds)
+                            {
+                                _repairs.TryGetValue(id, out var r);
+                                _repairs[id] = (now - r.Last < RepairWindow ? r.Count + 1 : 1, now);
+                                if (!_pendingCopies.ContainsKey(id)) _pendingCopies[id] = now + RecheckDelay;
+                            }
+                        }
                 }
                 catch (Exception ex) { _logger?.Warn($"[Ranked] Ranked copy check failed: {ex.Message}"); }
-                finally { Interlocked.Exchange(ref _running, 0); }
+                finally
+                {
+                    Interlocked.Exchange(ref _running, 0);
+                    lock (_lock) Arm();
+                }
             });
+        }
+
+        private static bool OftenRepaired(long id)
+        {
+            lock (_lock) return _repairs.TryGetValue(id, out var r) && r.Count >= MaxRepairs && DateTime.UtcNow - r.Last < RepairWindow;
         }
 
         // Puts one copy back in its collection, merges it with its film and gives it the film's
@@ -215,8 +248,8 @@ namespace HomeScreenCompanion
                         _collectionManager.RemoveFromCollection(coll, new[] { film.InternalId });
                 }
             }
-            // Images: the copy shows its film's own image files (as the sync sets them). A save
-            // from a stale object or a refresh can leave the copy with none, and a re-merge does
+            // Its place, and the film's own image files, text and media info (as the sync sets them).
+            // A save from a stale object or a refresh can leave the copy without, and a re-merge does
             // not bring them back. Read both again: the steps above saved them.
             if (film != null && !RankedCollections.IsRankedCopy(film))
             {
@@ -225,11 +258,16 @@ namespace HomeScreenCompanion
                 // (MatchFilmImages only changes the object read here; it is saved below, never in a dry run.)
                 if (freshCopy != null && dry && RankedCollections.MatchFilmImages(freshCopy, freshFilm))
                     _logger?.Info($"[Ranked] [Dry run] '{copy.Name}': images would be restored from the film");
-                else if (freshCopy != null && !dry && RankedCollections.MatchFilmImages(freshCopy, freshFilm))
+                else if (freshCopy != null && !dry)
                 {
-                    lm.UpdateItem(freshCopy, freshCopy.Parent, ItemUpdateType.MetadataEdit, null);
-                    _logger?.Info($"[Ranked] '{copy.Name}': images restored from the film");
-                    fixedAny = true;
+                    if (RankedCollections.BringInLine(freshCopy, freshFilm, RankedCollections.RankOf(freshCopy.Path), out bool reranked))
+                    {
+                        lm.UpdateItem(freshCopy, freshCopy.Parent, ItemUpdateType.MetadataEdit, null);
+                        _logger?.Info($"[Ranked] '{copy.Name}': {(reranked ? "place in the list, " : "")}images and text restored from the film");
+                        fixedAny = true;
+                    }
+                    try { if (ShowTopList.CopyMediaStreams(freshCopy, freshFilm, out _)) fixedAny = true; }
+                    catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
                 }
                 // Its cast: a probe (Emby's or another plugin's) reads it from the nfo again, which has none.
                 var castOf = freshCopy ?? copy;
