@@ -80,6 +80,10 @@ namespace HomeScreenCompanion
         // pages and in views of all movies. Ranked collections are not affected. On by default
         // (owner, 2026-12-27). Advanced.
         public bool MergeTopListMovies { get; set; } = true;
+        // What such a copy is called in Emby's version list, as a template: "{quality} - top-list"
+        // (TopListVersionName). Empty (default, owner 2026-12-28) = "Title (Year)", as in 4.10.0.0 and
+        // before, with its files where they were: an update changes nothing. Advanced.
+        public string TopListVersionName { get; set; } = "";
         // Settings > Features: show the Copy / Paste buttons and the Import collection button.
         public bool ShowCopyPasteButtons { get; set; } = false;
         public bool ShowImportCollectionButton { get; set; } = false;

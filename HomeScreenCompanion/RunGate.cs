@@ -48,6 +48,7 @@ namespace HomeScreenCompanion
             GentleMode.Begin();
             BestCopy.Begin();
             TopListCopies.RunStarted();
+            TopListVersionName.RunStarted();
             TitleRefs.ForgetPickedVersions();
         }
 

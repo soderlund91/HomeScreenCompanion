@@ -596,8 +596,8 @@ namespace HomeScreenCompanion
         // Files side by side: Emby (4.10.2, tested 2026-12-28) makes one film of names that differ only in a
         // part number, and never adds a file with the word "sample" in its name. The list would wait for
         // the missing copy at every sync.
-        private static readonly Regex PartNumber = new Regex(@"[ _.-]*(?:cd|dvd|part|pt|dis[ck])[ _.-]*[0-9]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex SampleWord = new Regex(@"(?<![\p{L}\p{N}])(sam)(ple)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex PartNumber = new Regex(@"[ _.-]*(?:cd|dvd|part|pt|dis[ck])[ _.-]*[0-9]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex SampleWord = new Regex(@"(?<![\p{L}\p{N}])(sam)(ple)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // Writes a copy's .nfo, then its .strm (Emby creates the item when it sees the .strm, the
         // nfo must be there already). True when either changed.

@@ -8099,6 +8099,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             TopListOmitGenresAndStudios: view.querySelector('#chkTopListOmitGenresAndStudios').checked,
             TopListShowsOutOfFavorites: view.querySelector('#chkTopListShowsOutOfFavorites').checked,
             MergeTopListMovies: view.querySelector('#chkMergeTopListMovies').checked,
+            // Pasted control characters would make Emby load an empty configuration.
+            TopListVersionName: view.querySelector('#txtTopListVersionName').value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim(),
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
@@ -8309,7 +8311,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
         RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
-        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', MergeTopListMovies: 'Merge top-list movies', HideTopListLibraries: 'Hide HSC libraries',
+        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', MergeTopListMovies: 'Merge top-list movies', TopListVersionName: 'Version name for top-list movies', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
         InactiveRowTitle: 'Home screen: schedule status', UserGroups: 'User groups',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
@@ -10291,6 +10293,46 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 el.style.display = chk && chk.checked === (attr === 'data-show-when') ? '' : 'none';
             });
         });
+    }
+
+    // Version name for top-list movies: the example under the field. The server makes it
+    // (TopListVersionName), with the rules the sync uses. The last one asked for is the one shown.
+    function updateVersionNamePreview(view) {
+        var box = view.querySelector('#topListVersionPreview'), warn = view.querySelector('#topListVersionWarning');
+        var template = view.querySelector('#txtTopListVersionName').value;
+        var asked = view._hscNameAsked = (view._hscNameAsked || 0) + 1;
+        fetch(window.ApiClient.getUrl('HomeScreenCompanion/TopList/VersionName', { Template: template }), { headers: { 'X-MediaBrowser-Token': window.ApiClient.accessToken() } })
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+            .then(function (res) {
+                if (asked !== view._hscNameAsked) return;
+                box.innerHTML = '<div><span>Example:</span> ' + escapeHtml(res.Known) + '</div>'
+                    + (res.Unknown !== res.Known ? '<div><span>Before Emby has read the file:</span> ' + escapeHtml(res.Unknown) + '</div>' : '');
+                box.style.display = '';
+                var notes = [];
+                if ((res.NotVariables || []).length) notes.push(res.NotVariables.join(', ') + (res.NotVariables.length > 1 ? ' are not variables and are shown as they are written.' : ' is not a variable and is shown as it is written.'));
+                if (template.trim() && !/top[ -]?list/i.test(template) && !/\{\s*list\s*\}/i.test(template)) notes.push('Without "top-list" or {list} in the name, the top-list\'s version can look like one of your own files.');
+                warn.querySelector('span').textContent = notes.join(' ');
+                warn.style.display = notes.length ? '' : 'none';
+            })
+            .catch(function () { if (asked === view._hscNameAsked) { box.style.display = 'none'; warn.style.display = 'none'; } });
+    }
+
+    function initVersionName(view, signal) {
+        var field = view.querySelector('#txtTopListVersionName'), timer = null;
+        field.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(function () { updateVersionNamePreview(view); }, 250);
+        }, { signal: signal });
+        view.querySelector('#topListVersionVars').addEventListener('click', function (e) {
+            var chip = e.target.closest('.hsc-var-chip');
+            if (!chip) return;
+            var start = field.selectionStart, end = field.selectionEnd;
+            if (start === null) start = end = field.value.length;
+            field.value = field.value.slice(0, start) + chip.dataset.var + field.value.slice(end);
+            field.focus();
+            field.setSelectionRange(start + chip.dataset.var.length, start + chip.dataset.var.length);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        }, { signal: signal });
     }
 
     // The file options show only with "Keep the list in a file" on.
@@ -12883,7 +12925,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 fetch(window.ApiClient.getUrl('HomeScreenCompanion/TopList/PrepareFolder'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok },
-                    body: JSON.stringify({ TagName: tagName, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: isShows ? 'Shows' : 'Movies' })
+                    body: JSON.stringify({ TagName: tagName, Title: customName, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: isShows ? 'Shows' : 'Movies' })
                 })
                 .then(function (r) { return r.json(); })
                 .then(function (prepareResult) {
@@ -13218,7 +13260,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok2 },
                     body: JSON.stringify({
-                        ListName: listName,
+                        ListName: listName, Title: customNameVal,
                         BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster,
                         ContentType: isShows ? 'Shows' : 'Movies',
                         Items: selectedMovies.map(function (m) { return { ImdbId: m.ImdbId, ItemId: m.ItemId }; })
@@ -13599,7 +13641,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok2 },
                             body: JSON.stringify({
-                                ListName: tagName, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType,
+                                ListName: tagName, Title: customNameVal, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType,
                                 Items: selectedMovies.map(function (m) { return { ImdbId: m.ImdbId, ItemId: m.ItemId }; })
                             })
                         })
@@ -13738,7 +13780,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         fetch(window.ApiClient.getUrl('HomeScreenCompanion/TopList/PrepareFolder'), {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok2 },
-                            body: JSON.stringify({ TagName: tagName, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType })
+                            body: JSON.stringify({ TagName: tagName, Title: customNameVal, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType })
                         })
                         .then(function (r) { return r.json(); })
                         .then(function (prepareResult) {
@@ -15955,6 +15997,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             settingsTab.addEventListener('input',  changeHandler, { signal: _signal });
             settingsTab.addEventListener('change', changeHandler, { signal: _signal });
             settingsTab.addEventListener('change', function () { updateCheckedWarnings(view); }, { signal: _signal });
+            initVersionName(view, _signal);
             // The Missing tab's Export panel is saved with the settings.
             var mtExport = view.querySelector('#mtExportPanel');
             mtExport.addEventListener('input',  changeHandler, { signal: _signal });
@@ -17148,6 +17191,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkTopListOmitGenresAndStudios').checked = config.TopListOmitGenresAndStudios !== false;
                 view.querySelector('#chkTopListShowsOutOfFavorites').checked = config.TopListShowsOutOfFavorites !== false;
                 view.querySelector('#chkMergeTopListMovies').checked = config.MergeTopListMovies !== false;
+                view.querySelector('#txtTopListVersionName').value = config.TopListVersionName || '';
+                updateVersionNamePreview(view);
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;

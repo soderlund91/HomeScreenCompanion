@@ -966,6 +966,13 @@
             border: 1px solid var(--plugin-popup-border, var(--hsc-hairline));
         }
         /* Callouts (DESIGN.md): semantic colour at 8% with a 30% border, text stays ink */
+        /* Version name for top-list movies: the variables to click in, and what the name becomes */
+        .hsc-var-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .hsc-var-chip { cursor: pointer; border: 1px solid var(--hsc-hairline); background: transparent; color: inherit; border-radius: 9999px; padding: 4px 12px; font-family: inherit; font-size: 0.85em; }
+        .hsc-var-chip:hover { background: var(--hsc-tint-2); }
+        .hsc-var-chip:focus-visible { outline: 2px solid var(--hsc-primary); outline-offset: 1px; }
+        .hsc-name-preview { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--hsc-hairline); border-radius: 6px; background: var(--hsc-tint-1); font-size: 0.88em; line-height: 1.6; overflow-wrap: anywhere; }
+        .hsc-name-preview span { opacity: 0.7; }
         .hsc-callout { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 6px; font-size: 0.88em; line-height: 1.5; border: 1px solid var(--hsc-hairline); background: var(--hsc-tint-1); }
         .hsc-callout > .md-icon { font-size: 1.15em; flex-shrink: 0; margin-top: 1px; }
         .hsc-callout.warning { background: rgba(230,193,90,0.08); border-color: rgba(230,193,90,0.3); }
@@ -2357,10 +2364,30 @@
                                 <input is="emby-checkbox" type="checkbox" id="chkMergeTopListMovies" checked />
                                 <span>Merge top-list movies<span class="hsc-adv-badge">Advanced</span></span>
                             </label>
-                            <div class="fieldDescription">On by default. Links each movie in a top-list to the same movie in your library as an extra version, called "4K - top-list" or "1080p - top-list" in Emby's version list. Off: the version list shows only your own files. Your own versions of a movie stay merged. Applies, both ways, at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
+                            <div class="fieldDescription">On by default. Links each movie in a top-list to the same movie in your library as an extra version. What it is called in Emby's version list is set below. Off: the version list shows only your own files. Your own versions of a movie stay merged. Applies, both ways, at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
                             <div class="hsc-callout warning" data-show-unless="chkMergeTopListMovies" style="margin-top:8px; display:none;">
                                 <i class="md-icon">warning</i>
                                 <span>A movie in a top-list then shows more than once: under Favorites, on genre pages and in views of all movies, once for each top-list it is on as well as the original. With <em>Show collections on top-list items</em> on, also in collections, and with <em>Hide HSC libraries</em> off, also in Continue Watching. Search does not show them. Watched status and resume points are still shared, except for movies without a TMDb, IMDb or TVDb id.</span>
+                            </div>
+                        </div>
+
+                        <div class="inputContainer hsc-adv" data-adv="text" style="margin-top: 15px;">
+                            <label class="selectLabel" for="txtTopListVersionName">Version name for top-list movies<span class="hsc-adv-badge">Advanced</span></label>
+                            <input is="emby-input" type="text" id="txtTopListVersionName" placeholder="{title} ({year})" maxlength="200" autocomplete="off" spellcheck="false" />
+                            <div class="hsc-var-chips" id="topListVersionVars">
+                                <button type="button" class="hsc-var-chip" data-var="{title}" title="The movie's title: Top Gun">{title}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{year}" title="The year: 1986">{year}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{quality}" title="The resolution: 8K, 4K, 1440p, 1080p, 720p or SD">{quality}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{hdr}" title="Dolby Vision, HDR10+, HDR10 or HLG, nothing for other files">{hdr}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{video}" title="The video format: HEVC, H264, AV1">{video}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{audio}" title="The best audio track: Atmos, TrueHD, DTS-HD MA, AC3">{audio}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{list}" title="The top-list's home row title: Top 10 Movies">{list}</button>
+                            </div>
+                            <div class="hsc-name-preview" id="topListVersionPreview" aria-live="polite" style="display:none;"></div>
+                            <div class="fieldDescription">What a movie from a top-list is called in Emby's version list. Empty = the title and year. With <em>{quality} - top-list</em> you can tell it from your own files. Click a variable to add it, and write anything around it. When a movie has no value for a variable, the dash or brackets around it are left out too. A change applies at the next full sync, or when you click <em>Run Group</em> on the top-list, and makes the copies again once. Shows and ranked collections are not affected.</div>
+                            <div class="hsc-callout warning" id="topListVersionWarning" style="margin-top:8px; display:none;">
+                                <i class="md-icon">warning</i>
+                                <span></span>
                             </div>
                         </div>
 
@@ -3589,10 +3616,11 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">call_merge</i>
-                    <div><strong>Merge top-list movies</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A movie in a top-list is a copy of your movie, and it is linked to the original as a version, like a 4K and a 1080p file of the same movie. That is why the movie shows only once in Emby. In the version list the copy is called after the file it plays: "4K - top-list", "1080p - top-list", or only "top-list" when the quality is not known. Switched off, the copies are not linked, so the version list shows only your own files, and the movie shows more than once: under Favorites, on genre pages and in views of all movies, once for each top-list it is on as well as the original. Search still shows only the original, and so does Continue Watching while <em>Hide HSC libraries</em> is on. Watched status and resume points are shared either way, except for movies without a TMDb, IMDb or TVDb id. Your own versions of a movie stay merged, and ranked collections (<em>Keep the list order</em>) are not affected. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
+                    <div><strong>Merge top-list movies</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A movie in a top-list is a copy of your movie, and it is linked to the original as a version, like a 4K and a 1080p file of the same movie. That is why the movie shows only once in Emby. What the copy is called in the version list is up to you, see <em>Version name for top-list movies</em> below. Switched off, the copies are not linked, so the version list shows only your own files, and the movie shows more than once: under Favorites, on genre pages and in views of all movies, once for each top-list it is on as well as the original. Search still shows only the original, and so does Continue Watching while <em>Hide HSC libraries</em> is on. Watched status and resume points are shared either way, except for movies without a TMDb, IMDb or TVDb id. Your own versions of a movie stay merged, and ranked collections (<em>Keep the list order</em>) are not affected. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
+                    <div><strong>Version name for top-list movies</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — What a movie from a top-list is called in Emby's version list. Empty (the default) gives the title and year: "Top Gun (1986)". To tell it from your own files, write your own text and add variables, which are filled in for each movie: <code>{title}</code>, <code>{year}</code>, <code>{quality}</code> (4K, 1080p …), <code>{hdr}</code> (Dolby Vision, HDR10+, HDR10, HLG), <code>{video}</code> (HEVC, H264 …), <code>{audio}</code> (the best track: Atmos, TrueHD, AC3 …) and <code>{list}</code> (the top-list's home row title). <code>{quality} - top-list</code> gives "4K - top-list", and <code>{title} ({year}) - {quality} {hdr}</code> gives "Top Gun (1986) - 4K Dolby Vision". A variable without a value is left out together with the dash or brackets around it. With <code>{list}</code> a movie on two top-lists has one version for each list, with different names. The name is also the copy's file name, so a change makes all movie copies again once, at the next full sync or <strong>Run Group</strong>. Watched status and favorites stay, except for movies without a TMDb, IMDb or TVDb id. Characters a file name can't hold are replaced with _.</div>
                     <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version (<em>Merge top-list movies</em>). A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                     <div><strong>Keep top-list shows out of Favorites</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. Without it, Emby keeps a top-list show and your show as one: a favorite show or episode shows up under Favorites once for each top-list it is on, as well as the original. With this on, each top-list show gets its own watched status. The plugin keeps it the same as the original's both ways: watching an episode from the top-list marks it watched in your show, and a resume point follows along. A favorite or rating set on a top-list show is moved to your show after a few seconds. There it shows up once under Favorites and stays when the show leaves the top-list; the heart then shows on your show, not on the top-list show. While <em>Dry Run Mode</em> is on, nothing is carried over; the next run catches up. Movie top-lists are not affected: a movie copy is linked to its film as a version (<em>Merge top-list movies</em>). A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>

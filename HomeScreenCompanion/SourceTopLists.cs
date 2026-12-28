@@ -644,7 +644,8 @@ namespace HomeScreenCompanion
             return setIds;
         }
 
-        private static string TitleOf(TopListHomeSection tl)
+        /// <summary>A list's title: its home row's, else its tag name (also when the row's title is hidden).</summary>
+        internal static string TitleOf(TopListHomeSection tl)
         {
             var name = Get(Parse(tl.HomeSectionSettings), "CustomName").Trim();
             return name.Length > 0 ? name : (tl.TagName ?? "Top-list").Trim();

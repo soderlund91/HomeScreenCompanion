@@ -139,7 +139,7 @@ namespace HomeScreenCompanion
         internal static bool IsDownloaded(string file) => SubtitleTypes.Contains(Path.GetExtension(file)) && !IsOurs(file);
 
         // "<copy>.en.forced.srt" belongs to "<copy>" (names may have dots of their own).
-        private static bool BelongsTo(string file, HashSet<string> baseNames)
+        internal static bool BelongsTo(string file, HashSet<string> baseNames)
         {
             var name = Path.GetFileName(file);
             for (int dot = name.LastIndexOf('.'); dot > 0; dot = name.LastIndexOf('.', dot - 1))

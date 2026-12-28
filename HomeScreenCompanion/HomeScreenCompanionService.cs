@@ -525,6 +525,8 @@ namespace HomeScreenCompanion
     {
         public string TagName { get; set; } = "";
         public int MaxItems { get; set; } = 0;
+        // The home row title (for {list} in a copy's version name).
+        public string Title { get; set; } = "";
         public string BadgeStyle { get; set; } = "neutral";
         public string ContentType { get; set; } = "Movies";
         public string BadgeOptions { get; set; } = "";
@@ -537,6 +539,21 @@ namespace HomeScreenCompanion
         public string FolderPath { get; set; } = "";
         public string Message { get; set; } = "";
         public int FilesCreated { get; set; }
+    }
+
+    // What a version name template gives (Settings > Advanced Settings > Top-lists): for a film Emby
+    // has read, for one it has not, and the words in braces that are not a variable.
+    [Route("/HomeScreenCompanion/TopList/VersionName", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class TopListVersionNameRequest : IReturn<TopListVersionNameResponse>
+    {
+        public string Template { get; set; } = "";
+    }
+    public class TopListVersionNameResponse
+    {
+        public string Known { get; set; } = "";
+        public string Unknown { get; set; } = "";
+        public List<string> NotVariables { get; set; } = new List<string>();
     }
 
     [Route("/HomeScreenCompanion/TopList/List", "GET")]
@@ -773,6 +790,8 @@ namespace HomeScreenCompanion
     {
         public string ListName { get; set; } = "";
         public List<ManualTopListItem> Items { get; set; } = new List<ManualTopListItem>();
+        // The home row title (for {list} in a copy's version name).
+        public string Title { get; set; } = "";
         public string BadgeStyle { get; set; } = "neutral";
         public string ContentType { get; set; } = "Movies";
         public string BadgeOptions { get; set; } = "";
@@ -840,6 +859,8 @@ namespace HomeScreenCompanion
         public bool? TopListShowsOutOfFavorites { get; set; }
         // Null in backups made before the setting: the current setting is kept.
         public bool? MergeTopListMovies { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public string? TopListVersionName { get; set; }
         public bool ShowCopyPasteButtons { get; set; }
         public bool ShowImportCollectionButton { get; set; }
         public bool RankedCollectionsEnabled { get; set; }
@@ -3023,23 +3044,24 @@ public class HomeScreenCompanionService : IService
                 // First pass: deduplicate and preserve query order. A film in the chosen libraries more
                 // than once: its first copy, or with "Prioritize high quality" its best (as the runs do).
                 items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
+                var listName = ListTitle(request.Title, request.TagName);
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string Files, BaseItem Item)>();   // Files: path without extension (TopListFiles)
-                var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var chosenFilms = new List<(string Folder, BaseItem Film)>();
                 foreach (var item in items)
                 {
-                    if (request.MaxItems > 0 && selected.Count >= request.MaxItems) break;
+                    if (request.MaxItems > 0 && chosenFilms.Count >= request.MaxItems) break;
                     if (string.IsNullOrEmpty(item.Path)) continue;
                     var filmFolder = TopListFiles.FolderName(item);
                     if (!seenKeys.Add(filmFolder)) continue;
-                    var label = labels[filmFolder] = TopListFiles.Label(item, folderPath, filmFolder);
-                    selected.Add((TopListFiles.FileBase(folderPath, filmFolder, label), item));
+                    chosenFilms.Add((filmFolder, item));
                 }
+                var places = TopListFiles.Places(folderPath, listName, chosenFilms);
+                var selected = chosenFilms.Select(c => (Files: places[c.Folder], Item: c.Film)).ToList();   // Files: path without extension
 
                 // The files of a previous run go: the ones of the copies still on the list are written
                 // again below. What a user downloaded to a copy follows a new name.
-                foreach (var kv in labels) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
-                TopListFiles.CleanUp(folderPath, labels);
+                foreach (var kv in places) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
+                TopListFiles.CleanUp(folderPath, places.Values);
                 foreach (var entry in selected)
                 {
                     // A film that is new on the list has no folder yet, and File.Delete fails without one.
@@ -3610,6 +3632,16 @@ public class HomeScreenCompanionService : IService
             }
         }
 
+        // The title the page is saving a list with, as SourceTopLists.TitleOf reads it afterwards.
+        private static string ListTitle(string? title, string? tagName) =>
+            string.IsNullOrWhiteSpace(title) ? (tagName ?? "").Trim() : title!.Trim();
+
+        public object Get(TopListVersionNameRequest request)
+        {
+            var (known, unknown) = TopListVersionName.Preview(request.Template ?? "");
+            return new TopListVersionNameResponse { Known = known, Unknown = unknown, NotVariables = TopListVersionName.Unknown(request.Template ?? "") };
+        }
+
         public object Post(PrepareManualTopListFolderRequest request)
         {
             try
@@ -3633,10 +3665,10 @@ public class HomeScreenCompanionService : IService
 
                 var items    = request.Items ?? new List<ManualTopListItem>();
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string Files, BaseItem Item)>();   // Files: path without extension (TopListFiles)
-                var labels   = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var chosenFilms = new List<(string Folder, BaseItem Film)>();
                 var strmToOriginal = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
 
+                var listName = ListTitle(request.Title, request.ListName);
                 Dictionary<string, BaseItem>? imdbLookup = null;
                 foreach (var entry in items)
                 {
@@ -3652,16 +3684,16 @@ public class HomeScreenCompanionService : IService
                     if (mediaItem == null || string.IsNullOrEmpty(mediaItem.Path)) continue;
                     var filmFolder = TopListFiles.FolderName(mediaItem);
                     if (!seenKeys.Add(filmFolder)) continue;
-                    var label = labels[filmFolder] = TopListFiles.Label(mediaItem, folderPath, filmFolder);
-                    var files = TopListFiles.FileBase(folderPath, filmFolder, label);
-                    selected.Add((files, mediaItem));
-                    strmToOriginal[files + ".strm"] = mediaItem;
+                    chosenFilms.Add((filmFolder, mediaItem));
                 }
+                var places = TopListFiles.Places(folderPath, listName, chosenFilms);
+                var selected = chosenFilms.Select(c => (Files: places[c.Folder], Item: c.Film)).ToList();   // Files: path without extension
+                foreach (var entry in selected) strmToOriginal[entry.Files + ".strm"] = entry.Item;
 
                 // The files of a previous run go: the ones of the copies still on the list are written
                 // again below. What a user downloaded to a copy follows a new name.
-                foreach (var kv in labels) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
-                TopListFiles.CleanUp(folderPath, labels);
+                foreach (var kv in places) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
+                TopListFiles.CleanUp(folderPath, places.Values);
                 foreach (var entry in selected)
                 {
                     // A film that is new on the list has no folder yet, and File.Delete fails without one.
@@ -4308,6 +4340,7 @@ public class HomeScreenCompanionService : IService
                     TopListOmitGenresAndStudios = config.TopListOmitGenresAndStudios,
                     TopListShowsOutOfFavorites = config.TopListShowsOutOfFavorites,
                     MergeTopListMovies        = config.MergeTopListMovies,
+                    TopListVersionName        = config.TopListVersionName ?? "",
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
@@ -4486,6 +4519,7 @@ public class HomeScreenCompanionService : IService
                     if (s.TopListOmitGenresAndStudios != null) config.TopListOmitGenresAndStudios = s.TopListOmitGenresAndStudios.Value;
                     if (s.TopListShowsOutOfFavorites != null) config.TopListShowsOutOfFavorites = s.TopListShowsOutOfFavorites.Value;
                     if (s.MergeTopListMovies != null) config.MergeTopListMovies = s.MergeTopListMovies.Value;
+                    if (s.TopListVersionName != null) config.TopListVersionName = new string(s.TopListVersionName.Where(c => !char.IsControl(c)).ToArray());
                     config.ShowCopyPasteButtons      = s.ShowCopyPasteButtons;
                     config.ShowImportCollectionButton = s.ShowImportCollectionButton;
                     config.RankedCollectionsEnabled  = s.RankedCollectionsEnabled;

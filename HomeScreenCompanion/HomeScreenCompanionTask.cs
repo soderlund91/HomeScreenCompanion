@@ -7473,10 +7473,12 @@ namespace HomeScreenCompanion
             };
         }
 
-        // The resolution of a film's own file as a word, for its top-list copy's name (TopListFiles); "" when not known.
-        internal static string ResolutionName(BaseItem item)
+        // The resolution in a video stream's DisplayTitle as a word, for a top-list copy's name (TopListVersionName); "" when not known.
+        internal static string ResolutionName(string? displayTitle)
         {
-            switch (ResolutionRank(ExtractMediaInfo(item)))
+            var info = new CachedMediaInfo();
+            ApplyResolution(ref info, displayTitle);
+            switch (ResolutionRank(info))
             {
                 case 7: return "8K";
                 case 5: return "4K";
@@ -9407,18 +9409,18 @@ namespace HomeScreenCompanion
                 items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 // Folder: the film's own ("Title (Year)"); Files: the path of its files there without
-                // extension ("…/4K - top-list", TopListFiles).
-                var selected = new List<(string Folder, string Files, BaseItem Item)>();
-                var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                // extension (TopListFiles.Places).
+                var chosen = new List<(string Folder, BaseItem Film)>();
                 foreach (var item in items)
                 {
-                    if (effectiveMaxItems > 0 && selected.Count >= effectiveMaxItems) break;
+                    if (effectiveMaxItems > 0 && chosen.Count >= effectiveMaxItems) break;
                     if (string.IsNullOrEmpty(item.Path)) continue;
                     var filmFolder = TopListFiles.FolderName(item);
                     if (!seenKeys.Add(filmFolder)) continue;
-                    var label = labels[filmFolder] = TopListFiles.Label(item, folderPath, filmFolder);
-                    selected.Add((filmFolder, TopListFiles.FileBase(folderPath, filmFolder, label), item));
+                    chosen.Add((filmFolder, item));
                 }
+                var places = TopListFiles.Places(folderPath, SourceTopLists.TitleOf(tl), chosen);
+                var selected = chosen.Select(c => (c.Folder, Files: places[c.Folder], Item: c.Film)).ToList();
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
                 int count = 0;
@@ -9465,7 +9467,7 @@ namespace HomeScreenCompanion
                         // No rank in the nfo when the run owns the folder: the rank is set as the
                         // copy's SortName (TopListCopies.Prepare), so a reorder rewrites no nfo.
                         // What the film has under an old name (before 4.10.1, or another quality).
-                        TopListFiles.MoveOld(folderPath, entry.Folder, labels[entry.Folder], strmToo: false);
+                        TopListFiles.MoveOld(folderPath, entry.Folder, entry.Files, strmToo: false);
                         Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
                         bool changed = ShowTopList.WriteIfChanged(entry.Files + ".nfo",
                             HomeScreenCompanionService.BuildTopListNfo(entry.Item, own ? null : sortPrefix));
@@ -9504,7 +9506,7 @@ namespace HomeScreenCompanion
                     _jsonSerializer.SerializeToFile(newSigs, renderFile);
                 }
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                var (removedFiles, removedMeta) = TopListFiles.CleanUp(folderPath, labels);
+                var (removedFiles, removedMeta) = TopListFiles.CleanUp(folderPath, places.Values);
                 if (removedMeta) metaChanged = true;
 
                 if (!own)
@@ -9518,7 +9520,8 @@ namespace HomeScreenCompanion
                 }
                 else
                 {
-                    var strmPaths = new Dictionary<string, (string Rank, BaseItem Film)>(StringComparer.OrdinalIgnoreCase);
+                    // A new version name can differ in upper and lower case only: another file, except on Windows.
+                    var strmPaths = new Dictionary<string, (string Rank, BaseItem Film)>(Path.DirectorySeparatorChar == '/' ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
                     for (int si = 0; si < selected.Count; si++)
                         strmPaths[selected[si].Files + ".strm"] = ((si + 1).ToString().PadLeft(digits, '0'), selected[si].Item);
 
@@ -9650,7 +9653,7 @@ namespace HomeScreenCompanion
             try
             {
                 // Copies with a new name are new items to Emby: the old ones go, the library is read once.
-                if (TopListFiles.Rename(folderPath, path => _libraryManager.FindByPath(path, false)))
+                if (TopListFiles.Rename(folderPath, SourceTopLists.TitleOf(tl), path => _libraryManager.FindByPath(path, false)))
                 {
                     foreach (var stale in TopListCopiesIn(folderPath).Where(c => !File.Exists(c.Path)))
                     {

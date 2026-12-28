@@ -8,18 +8,18 @@ using System.Text.RegularExpressions;
 namespace HomeScreenCompanion
 {
     /// <summary>
-    /// The files of a movie top-list's copies: one folder per film, named after it, with the files
-    /// named after the film's quality:
-    /// &lt;plugin data&gt;/toplists/&lt;list&gt;/Title (Year)/4K - top-list.strm (+ .nfo, .jpg, -thumb.jpg, subtitle links).
+    /// The files of a movie top-list's copies (.strm + .nfo, .jpg, -thumb.jpg, subtitle links), under
+    /// &lt;plugin data&gt;/toplists/&lt;list&gt;/. A copy is a version of its film, and Emby shows a version under
+    /// its file name, so that name is what the version list says. Two layouts:
     ///
-    /// A copy is a version of its film, and Emby shows a version under its file name, so this name
-    /// is what the version list says (owner 2026-12-27: the quality and the plain word "top-list",
-    /// not the list's name: a film on several lists would look like different films). The name is
-    /// the same on every list, hence a folder of its own for each film.
+    /// No version name in the settings (default, owner 2026-12-28: nothing changes for who comes from
+    /// 4.10.0.0): side by side as "Title (Year).strm", as they always were.
     ///
-    /// Until 4.10.0.x the files lay side by side in the list's folder as "Title (Year).strm". Both
-    /// layouts are read (<see cref="Strms"/>); <see cref="MoveOld"/> takes the old files over, so
-    /// the badged images are not drawn again.
+    /// A version name (TopListVersionName): one folder per film, "Title (Year)/4K - top-list.strm", as the
+    /// name can be the same for every film.
+    ///
+    /// Both are read (<see cref="Strms"/>); <see cref="MoveOld"/> takes the files of the other one over,
+    /// so the badged images are not drawn again.
     /// </summary>
     internal static class TopListFiles
     {
@@ -37,8 +37,11 @@ namespace HomeScreenCompanion
         internal static string FolderName(BaseItem film)
         {
             // "|": Emby puts it between the images it saves for an item, so a poster in such a folder is lost.
-            var name = SafeName(film.Name).Replace('|', '_');
-            if (film.ProductionYear.HasValue && film.ProductionYear > 0) name += $" ({film.ProductionYear})";
+            return InFolder(SafeName(film.Name).Replace('|', '_') + (film.ProductionYear > 0 ? $" ({film.ProductionYear})" : ""));
+        }
+
+        private static string InFolder(string name)
+        {
             name = name.TrimEnd(' ', '.');   // Windows drops them, and the paths would not match
             if (SkippedByEmby.Contains(name)) name += " (film)";
             return name.Length == 0 ? "unknown" : name;
@@ -52,27 +55,67 @@ namespace HomeScreenCompanion
         };
 
         /// <summary>
-        /// The copy's file name without extension: "4K - top-list", or "top-list" when the quality is
-        /// not known. A copy that already carries a quality of the same file keeps it while the file's
-        /// quality cannot be read, so it is not made again back and forth.
+        /// Where the files of a list's copies go: the film's folder name → their path without extension.
         /// </summary>
-        internal static string Label(BaseItem film, string listFolder, string folderName) => LabelFor(film, film.Path, Path.Combine(listFolder, folderName));
+        internal static Dictionary<string, string> Places(string listFolder, string listName, IEnumerable<(string Folder, BaseItem Film)> films) =>
+            PlacesFor(listFolder, listName, films.Select(f => (f.Folder, (BaseItem?)f.Film, f.Film.Path)).ToList());
 
-        private static string LabelFor(BaseItem? film, string filmPath, string filmFolder)
+        private static Dictionary<string, string> PlacesFor(string listFolder, string listName, List<(string Folder, BaseItem? Film, string FilmPath)> films)
         {
-            var quality = film == null ? "" : HomeScreenCompanionTask.ResolutionName(film);
-            if (quality.Length == 0) quality = QualityInName(filmPath);
-            if (quality.Length > 0) return quality + " - " + Word;
+            var places = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (TopListVersionName.IsPlain(TopListVersionName.Template))
+            {
+                // Emby makes one film of files side by side that differ only in a part number ("Larva Part 2
+                // (2016)", "Larva Part 3 (2016)"): those get a folder each.
+                var named = films.Select(f => (f.Folder, Name: PlainName(f.Folder, f.Film))).ToList();
+                var parts = named.GroupBy(n => RankedCollections.PartNumber.Replace(n.Name, "#"), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+                foreach (var n in named)
+                    places[n.Folder] = parts[RankedCollections.PartNumber.Replace(n.Name, "#")] > 1
+                        ? Path.Combine(listFolder, n.Folder, n.Name) : Path.Combine(listFolder, n.Name);
+            }
+            else foreach (var f in films) places[f.Folder] = Path.Combine(listFolder, f.Folder, NameFor(f.Film, f.FilmPath, listFolder, f.Folder, listName));
+            return places;
+        }
+
+        // "Title (Year)" exactly as 4.10.0.0 wrote it, except for what never worked there: a "|" lost the
+        // poster (see FolderName) and Emby never adds a file with the word "sample" in its name.
+        private static string PlainName(string folderName, BaseItem? film)
+        {
+            var name = film == null ? folderName : SafeName(film.Name) + (film.ProductionYear > 0 ? $" ({film.ProductionYear})" : "");
+            return RankedCollections.SampleWord.Replace(name, "$1-$2").Replace('|', '_');
+        }
+
+        // The name the template in the settings gives. A copy keeps the name it has while the file's details
+        // cannot be read, so it is not made again back and forth.
+        private static string NameFor(BaseItem? film, string filmPath, string listFolder, string folderName, string listName)
+        {
+            var template = TopListVersionName.Template;
+            var values = TopListVersionName.FromStreams(film);
+            if (values.Quality.Length == 0) values.Quality = QualityInName(filmPath);
+            values.List = listName;
+            try { values.FilmFile = Path.GetFileNameWithoutExtension(filmPath) ?? ""; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            // A film that left the library: its folder still says what it is called.
+            var named = film == null ? TitleAndYear.Match(folderName) : null;
+            values.Title = film != null ? film.Name ?? "" : named!.Success ? named.Groups[1].Value : folderName;
+            values.Year = film != null ? (film.ProductionYear > 0 ? film.ProductionYear.ToString()! : "") : named!.Groups[2].Value;
+
+            var name = TopListVersionName.FileName(template, values);
+            if (values.FileRead) return name;
             try
             {
-                if (Directory.Exists(filmFolder))
-                    foreach (var strm in Directory.GetFiles(filmFolder, "*.strm"))
-                        if (IsLabel(Path.GetFileNameWithoutExtension(strm)) && File.ReadAllText(strm).Trim() == filmPath)
-                            return Path.GetFileNameWithoutExtension(strm);
+                var folder = Path.Combine(listFolder, folderName);
+                if (Directory.Exists(folder))
+                    foreach (var strm in Directory.GetFiles(folder, "*.strm"))
+                    {
+                        var has = Path.GetFileNameWithoutExtension(strm);
+                        if (has != name && TopListVersionName.CouldBe(has, template, values) && File.ReadAllText(strm).Trim() == filmPath) return has;
+                    }
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-            return Word;
+            return name;
         }
+
+        private static readonly Regex TitleAndYear = new Regex(@"^(.+) \((\d{4})\)$", RegexOptions.CultureInvariant);
 
         private static string QualityInName(string path)
         {
@@ -91,11 +134,9 @@ namespace HomeScreenCompanion
             }
         }
 
-        private static bool IsLabel(string baseName) =>
-            baseName == Word || baseName.EndsWith(" - " + Word, StringComparison.Ordinal);
-
-        /// <summary>The path of a copy's files without extension.</summary>
-        internal static string FileBase(string listFolder, string folderName, string label) => Path.Combine(listFolder, folderName, label);
+        // The names the copies in a film's folder have (the files next to a .strm are called the same).
+        private static List<string> NamesIn(string folder) =>
+            Directory.GetFiles(folder, "*.strm").Select(f => Path.GetFileNameWithoutExtension(f)).ToList();
 
         /// <summary>The .strm files of a movie list, in both layouts.</summary>
         internal static string[] Strms(string listFolder)
@@ -118,31 +159,32 @@ namespace HomeScreenCompanion
         }
 
         /// <summary>
-        /// Takes over what a film has under an old name (the flat layout, or another quality): its
+        /// Takes over what a film has under another name (the other layout, another quality or template): its
         /// images, its nfo and the subtitles a user downloaded to the copy; with strmToo the .strm
-        /// as well. A file that is already there under the new name is kept. HSC's own subtitle
-        /// links are made again for the new copy, the old ones go with <see cref="CleanUp"/>.
+        /// as well. to: its place now (<see cref="Places"/>). A file that is already there is kept. HSC's own
+        /// subtitle links are made again for the new copy, the old ones go with <see cref="CleanUp"/>.
         /// </summary>
-        internal static bool MoveOld(string listFolder, string folderName, string label, bool strmToo)
+        internal static bool MoveOld(string listFolder, string folderName, string to, bool strmToo)
         {
             var folder = Path.Combine(listFolder, folderName);
             bool moved = false;
             try
             {
                 var old = new List<string>();
-                if (Directory.Exists(folder))
-                    old.AddRange(Directory.GetFiles(folder).Select(BaseOf).Where(b => b != label && IsLabel(b)).Distinct().Select(b => Path.Combine(folder, b)));
+                if (Directory.Exists(folder)) old.AddRange(NamesIn(folder).Select(n => Path.Combine(folder, n)));
                 old.Add(Path.Combine(listFolder, folderName));
-                foreach (var from in old)
+                // The other layout writes some titles differently ("sample").
+                old.Add(Path.Combine(listFolder, PlainName(folderName, null)));
+                foreach (var from in old.Distinct().Where(o => o != to))
                 {
-                    var to = Path.Combine(folder, label);
-                    foreach (var suffix in Images.Concat(new[] { ".nfo" }).Concat(strmToo ? new[] { ".strm" } : Array.Empty<string>()))
+                    // Only upper and lower case differs: on Windows the .strm is the same file, so it goes along.
+                    foreach (var suffix in Images.Concat(new[] { ".nfo" }).Concat(strmToo || CaseOnly(from, to) ? new[] { ".strm" } : Array.Empty<string>()))
                         moved |= Move(from + suffix, to + suffix);
                     var dir = Path.GetDirectoryName(from)!;
-                    if (!Directory.Exists(dir)) continue;
                     var start = Path.GetFileName(from) + ".";
                     foreach (var file in Directory.GetFiles(dir))
-                        if (Path.GetFileName(file).StartsWith(start, StringComparison.OrdinalIgnoreCase) && CopyTracks.IsDownloaded(file))
+                        if (Path.GetFileName(file).StartsWith(start, StringComparison.OrdinalIgnoreCase) && CopyTracks.IsDownloaded(file)
+                            && !file.StartsWith(to + ".", StringComparison.Ordinal))
                             moved |= Move(file, to + "." + Path.GetFileName(file).Substring(start.Length));
                 }
             }
@@ -150,18 +192,14 @@ namespace HomeScreenCompanion
             return moved;
         }
 
-        private static string BaseOf(string file)
-        {
-            var name = Path.GetFileName(file);
-            int at = name.IndexOf(Word, StringComparison.Ordinal);
-            return at < 0 ? "" : name.Substring(0, at + Word.Length);
-        }
+        private static bool CaseOnly(string from, string to) =>
+            Path.DirectorySeparatorChar == '\\' && string.Equals(from, to, StringComparison.OrdinalIgnoreCase);
 
         private static bool Move(string from, string to)
         {
             try
             {
-                if (!File.Exists(from) || File.Exists(to)) return false;
+                if (!File.Exists(from) || (File.Exists(to) && !CaseOnly(from, to))) return false;
                 Directory.CreateDirectory(Path.GetDirectoryName(to)!);
                 File.Move(from, to);
                 return true;
@@ -170,26 +208,34 @@ namespace HomeScreenCompanion
         }
 
         /// <summary>
-        /// Removes the files HSC wrote that are not one of the wanted copies (folder name → label), and the
-        /// folders that are empty afterwards. Someone else's file stays. Returns how many went, and
+        /// Removes the files HSC wrote that are not one of the wanted copies (their places, <see cref="Places"/>),
+        /// and the folders that are empty afterwards. Someone else's file stays. Returns how many went, and
         /// whether one of them was a .strm or .nfo (Emby has to read the folder again).
         /// </summary>
-        internal static (int Removed, bool Meta) CleanUp(string listFolder, IDictionary<string, string> wanted)
+        internal static (int Removed, bool Meta) CleanUp(string listFolder, IEnumerable<string> wanted)
         {
             int removed = 0;
             bool meta = false;
             if (!Directory.Exists(listFolder)) return (0, false);
+            // Folder → the names wanted there. The folders of a list are named by HSC, so on Windows only the case can differ.
+            var names = wanted.GroupBy(w => Path.GetDirectoryName(w)!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => new HashSet<string>(g.Select(w => Path.GetFileName(w)), StringComparer.Ordinal), StringComparer.OrdinalIgnoreCase);
+            var none = new HashSet<string>();
 
-            void Clean(string dir, string? label)
+            void Clean(string dir)
             {
+                var keep = names.TryGetValue(dir, out var here) ? here : none;
                 foreach (var file in Directory.GetFiles(dir))
                 {
                     var name = Path.GetFileName(file);
                     var ext = Path.GetExtension(file);
                     bool written = Extensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
-                    if (label != null && (written ? Extensions.Any(e => name == label + e) || name == label + "-thumb.jpg"
-                                                  : name.StartsWith(label + ".", StringComparison.Ordinal))) continue;
-                    if (!written && !CopyTracks.IsOurs(file)) continue;
+                    if (written)
+                    {
+                        if (keep.Contains(name.Substring(0, name.Length - ext.Length))
+                            || (name.EndsWith("-thumb.jpg", StringComparison.Ordinal) && keep.Contains(name.Substring(0, name.Length - "-thumb.jpg".Length)))) continue;
+                    }
+                    else if (!CopyTracks.IsOurs(file) || CopyTracks.BelongsTo(file, keep)) continue;
                     try
                     {
                         File.Delete(file);
@@ -201,10 +247,11 @@ namespace HomeScreenCompanion
                 }
             }
 
-            Clean(listFolder, null);
+            listFolder = listFolder.TrimEnd(Path.DirectorySeparatorChar);
+            Clean(listFolder);
             foreach (var dir in Directory.GetDirectories(listFolder))
             {
-                Clean(dir, wanted.TryGetValue(Path.GetFileName(dir), out var label) ? label : null);
+                Clean(dir);
                 try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             }
@@ -213,30 +260,34 @@ namespace HomeScreenCompanion
 
         /// <summary>
         /// Gives a manual list's copies their current names (its files are otherwise only written by the
-        /// page): from the flat layout, or when a film's quality changed. filmAt: the film at a path.
+        /// page): when the template or a film's quality changed. filmAt: the film at a path.
         /// True when a file was renamed (Emby has to read the folder again).
         /// </summary>
-        internal static bool Rename(string listFolder, Func<string, BaseItem?> filmAt)
+        internal static bool Rename(string listFolder, string listName, Func<string, BaseItem?> filmAt)
         {
-            bool renamed = false;
-            var wanted = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            listFolder = listFolder.TrimEnd(Path.DirectorySeparatorChar);
+            var films = new List<(string Folder, BaseItem? Film, string FilmPath)>();
+            var has = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var strm in Strms(listFolder))
             {
                 try
                 {
                     var dir = Path.GetDirectoryName(strm)!;
-                    bool flat = string.Equals(dir, listFolder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
-                    var folderName = (flat ? Path.GetFileNameWithoutExtension(strm) : Path.GetFileName(dir)).TrimEnd(' ', '.');
-                    if (wanted.ContainsKey(folderName)) continue;
+                    var name = Path.GetFileNameWithoutExtension(strm);
+                    bool flat = string.Equals(dir, listFolder, StringComparison.OrdinalIgnoreCase);
+                    var folderName = flat ? (InFolder(name)) : Path.GetFileName(dir);
+                    if (has.ContainsKey(folderName)) continue;
                     var target = File.ReadAllText(strm).Trim();
-                    var label = LabelFor(filmAt(target), target, Path.Combine(listFolder, folderName));
-                    wanted[folderName] = label;
-                    if (flat || Path.GetFileNameWithoutExtension(strm) != label)
-                        renamed |= MoveOld(listFolder, folderName, label, strmToo: true);
+                    has[folderName] = Path.Combine(dir, name);
+                    films.Add((folderName, filmAt(target), target));
                 }
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             }
-            if (renamed) CleanUp(listFolder, wanted);
+            bool renamed = false;
+            var places = PlacesFor(listFolder, listName, films);
+            foreach (var kv in places)
+                if (has[kv.Key] != kv.Value) renamed |= MoveOld(listFolder, kv.Key, kv.Value, strmToo: true);
+            if (renamed) CleanUp(listFolder, places.Values);
             return renamed;
         }
 
@@ -245,8 +296,10 @@ namespace HomeScreenCompanion
         {
             try
             {
-                foreach (var file in Directory.GetFiles(showFolder))
-                    if (IsLabel(BaseOf(file))) File.Delete(file);
+                // A show has no .strm of its own there (its episodes lie in the season folders).
+                foreach (var name in NamesIn(showFolder))
+                    foreach (var file in Directory.GetFiles(showFolder))
+                        if (Path.GetFileName(file).StartsWith(name + ".", StringComparison.Ordinal) || Path.GetFileName(file) == name + "-thumb.jpg") File.Delete(file);
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
