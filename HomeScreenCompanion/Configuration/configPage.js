@@ -3637,10 +3637,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             'LocalCollection':   { icon: 'folder_special',  title: 'Local Collection' },
             'LocalPlaylist':     { icon: 'playlist_play',   title: 'Local Playlist' },
             'Manual':            { icon: 'format_list_numbered', title: 'Manual List' },
-            'NextWatch':         { icon: 'recommend',       title: 'Personal: Your Next Watch' },
+            'NextWatch':         { icon: 'recommend',       title: 'Your Next Watch' },
             'RotatingExisting':  { icon: 'autorenew',       title: 'Rotating from existing' },
             'MediaInfo':         { icon: 'tune',            title: 'Smart Playlist' },
-                'AI':              { icon: 'auto_awesome',   title: 'AI created lists' }
+                'AI':              { icon: 'auto_awesome',   title: 'AI created list' }
         };
         var e = map[st];
         if (!e) return '';
@@ -9264,7 +9264,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '</p>',
 
             '<div id="opNoKey" class="op-note" style="display:none;"><i class="md-icon" style="color:var(--hsc-warning-text);">warning</i>',
-            '<div>Needs a <strong>TMDb key</strong> in Settings › API keys. TMDb tells each title\'s original language.</div></div>',
+            '<div>Needs a <strong>TMDb key</strong> in Settings › External list settings. TMDb tells each title\'s original language.</div></div>',
 
             chk('chkOpEnabled', on, 'Use original-language posters',
                 'Runs once a day and about 10 minutes after new titles are added. The first run reads the original language of every movie and series from TMDb, so it can take a while. Turned off, the next run puts the original posters back.'),
@@ -15595,8 +15595,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         { page: 'TagCollection', target: '#pageTabNav', icon: 'tab', title: 'Main menu',
           html: '<ul><li><strong>Tag &amp; Collection</strong>: your sources. Each one is a list of movies and shows that becomes a tag, collection, playlist and/or home row.</li>' +
                 '<li><strong>Top-Lists</strong>: ranked rows with numbered posters, like a Top 10.</li>' +
-                '<li><strong>Home Screen</strong>: each user\'s rows, copying one home screen to other users, and extra tweaks.</li>' +
+                '<li><strong>Home Screen</strong>: each user\'s rows, copying one home screen to other users, rows that take turns, and extra tweaks.</li>' +
                 '<li><strong>Cleanup</strong>: tags, collections and playlists on the server, to remove what you no longer need.</li>' +
+                '<li><strong>Missing</strong>: titles on your lists that you don\'t have. Shown when <em>Show missing titles</em> is on in Settings.</li>' +
                 '<li><strong>Settings</strong>: API keys, AI, general settings and backup.</li></ul>' },
         { page: 'TagCollection', target: '#btnOpenHelp', icon: 'help', title: 'Help when you need it',
           html: '<p><strong>Help</strong> opens the Setup Guide: every feature explained, with search.</p>' },
@@ -15615,9 +15616,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '<p>A setting you already use is always shown. This tour shows the page in Basic.</p>' },
         { page: 'TagCollection', target: '.floating-actions .btn-save', icon: 'save', title: 'Save Settings',
           html: '<p>Changes on the page are not used until you click <strong>Save Settings</strong>. It lights up when there is something to save.</p>' +
-                '<p>Leave the page with unsaved changes and it asks first.</p>' },
+                '<p>Leave the page without saving and your changes are put back when you return, until you save or discard them.</p>' },
         { page: 'TagCollection', target: '#btnRunSync', icon: 'play_arrow', title: 'Run',
-          html: '<p>The plugin syncs by itself every day (Emby\'s scheduled tasks). <strong>Run</strong> starts a sync now: a full sync, only tags and collections, or only the home screen.</p>' +
+          html: '<p>The plugin syncs your sources by itself every day. <strong>Run</strong> starts a run now: <em>Sync tags and collections</em> is the same as the daily sync, <em>Sync home screen</em> copies home screens (Copy &amp; Sync), and <em>Full sync</em> does both.</p>' +
                 '<p>A run uses the saved settings, so save first.</p>' },
         { page: 'TagCollection', target: ['.page-tab-btn[data-page-tab="TagCollection"]', '#tabTagCollection .sectionTitle'], icon: 'local_offer', title: 'Main menu → Tag & Collection',
           html: '<p>Now the tour goes through <strong>Tag &amp; Collection</strong>, the first tab of the main menu.</p>' +
@@ -15644,18 +15645,20 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
           icon: 'category', title: 'Source tab: source type',
           html: '<p><strong>Source Type</strong> is where the titles come from:</p>' +
                 '<ul><li><strong>External List</strong>: a list on Trakt, MDBList or TMDb, or a JSON list from another site.</li>' +
-                '<li><strong>Local Collection / Playlist</strong>: one you already have in Emby.</li>' +
-                '<li><strong>Local Media Information</strong>: filters on your own library (a smart playlist).</li>' +
-                '<li><strong>Manual List</strong>: titles you pick by hand.</li>' +
-                '<li><strong>AI created lists</strong>: describe the list and an AI builds it.</li>' +
+                '<li><strong>Smart Playlist</strong>: filters on your own library.</li>' +
                 '<li><strong>Your Next Watch</strong>: picks for each user from what they watch.</li>' +
-                '<li><strong>Rotating from existing</strong>: one row that shows the next collection, tag or playlist every few days.</li></ul>' },
+                '<li><strong>AI created list</strong>: describe the list and an AI builds it.</li>' +
+                '<li><strong>Rotating from existing</strong>: one row that shows the next collection, tag or playlist every few days.</li>' +
+                '<li><strong>Manual List</strong>: titles you pick by hand.</li>' +
+                '<li><strong>Local Collection / Local Playlist</strong>: one you already have in Emby.</li></ul>' },
         { page: 'TagCollection', demo: 'general', target: tourInDemo('.source-external-container'), icon: 'link', title: 'Source tab: the list',
           html: '<p>For an External List, paste the list\'s address here, e.g. a Trakt list or an MDBList top-list. <strong>Add another URL</strong> merges more lists into this source.</p>' +
                 '<p>The number next to a URL caps how many titles are taken from it (0 = all). Only titles that are in your library are used.</p>' +
-                '<p>Trakt, MDBList and TMDb need a free API key, under <strong>Settings</strong>.</p>' },
-        { page: 'TagCollection', demo: 'general', target: tourInDemo('.mi-filter-panel'), icon: 'filter_list', title: 'Source tab: filters (optional)',
-          html: '<p><strong>Filters</strong> keep only the titles that also match rules on your own library, e.g. only unwatched, only 4K or only one genre. Click the heading to open it.</p>' },
+                '<p>Trakt and TMDb need a free API key, under <strong>Settings</strong>. Public MDBList lists and JSON lists need none.</p>' },
+        { page: 'TagCollection', demo: 'general', target: function (view) { var row = tourDemoRow(view); return row && [row.querySelector('.mi-filter-panel'), row.querySelector('.source-pinned-container')]; }, icon: 'filter_list', title: 'Source tab: filters and title selection (optional)',
+          html: '<p><strong>Filters</strong> keep only the titles that also match rules on your own library, e.g. only unwatched, only 4K or only one genre.</p>' +
+                '<p><strong>Title selection</strong> can show a new random pick from the list every hour, day or week.</p>' +
+                '<p>Click a heading to open it.</p>' },
         { page: 'TagCollection', demo: 'tag', target: tourWithCardTabs('.tagname-tab .tag-tab-controls'), icon: 'label', title: 'Tag tab',
           html: tourTabNote('Tag') +
                 '<p><strong>Apply Tag</strong> puts a tag on every title found. It is kept up to date on every run: titles that drop off the list lose the tag.</p>' +
@@ -15680,7 +15683,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         { page: 'TagCollection', demo: 'homescreen',
           target: function (view) { var row = tourDemoRow(view); var u = row && row.querySelector('.hse-user-list-inner'); return u && u.parentElement; },
           icon: 'group', title: 'Home Screen tab: users',
-          html: '<p>Under <strong>Target Users</strong>, pick the users who get the row on their home screen.</p>' },
+          html: '<p>Under <strong>Target Users</strong>, pick the users who get the row on their home screen.</p>' +
+                '<p>Do you often pick the same users? Save them as a <strong>user group</strong> in Settings, such as Family or Kids, and tick them all with one click here.</p>' },
         { page: 'TagCollection', demo: 'homescreen', maxH: 220,
           target: function (view) { var row = tourDemoRow(view); var f = row && row.querySelector('.hse-fields-inner'); return f ? [f.parentElement.querySelector('p'), f] : null; },
           icon: 'tune', title: 'Home Screen tab: the row\'s look',
@@ -15690,24 +15694,31 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
           icon: 'play_arrow', title: 'Run one source',
           html: '<p><strong>Run Group</strong> runs only this source, handy while you set it up. <strong>Remove Group</strong> deletes it.</p>' +
                 '<p>To finish a new source: <strong>Save Settings</strong>, then <strong>Run Group</strong> (or wait for the daily sync), and the row shows up on the home screen.</p>' },
+        { page: 'TagCollection', target: '#btnAddFolder', icon: 'create_new_folder', title: 'Folders',
+          html: '<p>With many sources, sort them into folders that open and close. <strong>New folder</strong> adds one at the top of the list; then drag sources into it.</p>' +
+                '<p>A folder never changes what its sources do. You can also run all sources in a folder with one click.</p>' },
         { page: 'TopLists', target: ['.page-tab-btn[data-page-tab="TopLists"]', '#tlContainer .sectionTitleContainer'], icon: 'leaderboard', title: 'Main menu → Top-Lists',
           html: '<p>Every top-list in one place: the ones made from a source with <strong>Create as top-list</strong>, and ones made here with <strong>+ Create New</strong>.</p>' +
                 '<p>A top-list gets a hidden library of its own for its numbered posters, so your own titles are never changed.</p>' },
         { page: 'HomeCompanion', sub: 'manage', maxH: 360, target: ['#pageTabNav', '.hsc-sub-tab-btn[data-hsc-tab="manage"]', '#hscManageContainer'], icon: 'home', title: 'Main menu → Home Screen: Manage',
           html: '<p>Pick a user to see the rows on their home screen. Drag rows to change the order, then apply.</p>' },
         { page: 'HomeCompanion', sub: 'copy', maxH: 300, target: ['.hsc-sub-tab-btn[data-hsc-tab="copy"]', '#hscContainer'], icon: 'content_copy', title: 'Copy & Sync',
-          html: '<p>Copies one user\'s home screen to other users, so they get the same rows. Each profile has its own source user and target users, and it runs with the sync.</p>' },
+          html: '<p>Copies one user\'s home screen to other users, so they get the same rows. Each profile has its own source user and target users, and copies everything or only the rows you pick.</p>' +
+                '<p>It is not part of the daily sync: start it with <strong>Run</strong>, or give <em>Home Screen Sync</em> a schedule in Emby\'s scheduled tasks.</p>' },
+        { page: 'HomeCompanion', sub: 'shuffle', maxH: 300, target: ['.hsc-sub-tab-btn[data-hsc-tab="shuffle"]', '#rsContainer'], icon: 'swap_vert', title: 'Row Shuffle',
+          html: '<p>Rows far down the home screen are easy to miss. In a <strong>set</strong>, the rows you pick take turns on their places, every hour, day, week or number of days, so each one gets its time near the top. All other rows stay where they are.</p>' },
         { page: 'HomeCompanion', sub: 'tweaks', maxH: 300, target: ['.hsc-sub-tab-btn[data-hsc-tab="tweaks"]', '#hstContainer'], icon: 'build', title: 'Home Screen Tweaks',
           html: '<p>Extras for the home screen: <strong>Continue Watching bump</strong> moves a show you had finished to the front when new episodes arrive, and <strong>Original-language posters</strong> gives titles their poster in their own language.</p>' },
         { page: 'Cleanup', maxH: 300, target: ['.page-tab-btn[data-page-tab="Cleanup"]', '#tcManageContainer'], icon: 'auto_delete', title: 'Cleanup',
           html: '<p>Lists the tags, collections and playlists on the server, also ones made by hand or by another plugin, so you can remove what you no longer need.</p>' },
         { page: 'Settings', target: tourSettingsPanel('External list settings'), icon: 'link', title: 'API keys for lists',
-          html: '<p>Trakt, MDBList and TMDb need a free API key before External List sources work. Open a provider to add its key; the text under the field links to where you get one.</p>' },
+          html: '<p>Lists from Trakt and TMDb need a free API key. MDBList needs one only for private lists. Open a provider to add its key; the text under the field links to where you get one.</p>' },
         { page: 'Settings', target: tourSettingsPanel('AI Settings'), icon: 'auto_awesome', title: 'AI',
-          html: '<p>For AI created lists: add a key for Gemini, OpenAI or Claude, or the address of your own Ollama server.</p>' },
-        { page: 'Settings', target: function (view) { return [tourSettingsPanel('Settings')(view), tourSettingsPanel('Advanced Settings')(view)]; },
-          icon: 'settings', title: 'Settings and Advanced Settings',
+          html: '<p>For the source type AI created list: add a key for Gemini, OpenAI or Claude, a connection to another service that works like OpenAI, or the address of your own Ollama server.</p>' },
+        { page: 'Settings', target: function (view) { return ['Settings', 'User groups', 'Advanced Settings'].map(function (t) { return tourSettingsPanel(t)(view); }); },
+          icon: 'settings', title: 'Settings, User groups and Advanced Settings',
           html: '<ul><li><strong>Settings</strong>: how runs behave, and features like the <strong>Missing</strong> tab.</li>' +
+                '<li><strong>User groups</strong>: users you often pick together, such as Family or Kids, ticked with one click in every user list.</li>' +
                 '<li><strong>Advanced Settings</strong>: troubleshooting (extended log, dry run) and more niche features.</li></ul>' },
         { page: 'Settings', target: function (view) {
               var h = Array.from(view.querySelectorAll('#tabSettings h3.hsc-title')).filter(function (x) { return /Backup/.test(x.textContent); })[0];
@@ -16267,13 +16278,13 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterTopList" /><span>Top-list</span></label>
                                 <div class="filter-dropdown-divider"></div>
                                 <div class="filter-dropdown-label">Sources</div>
-                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcAI" /><span>AI created lists</span></label>
-                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcExternal" /><span>External</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcAI" /><span>AI created list</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcExternal" /><span>External List</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcCollection" /><span>Local Collection</span></label>
-                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcMediaInfo" /><span>Local Media Information</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcPlaylist" /><span>Local Playlist</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcManual" /><span>Manual List</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcRotating" /><span>Rotating from existing</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcMediaInfo" /><span>Smart Playlist</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcNextWatch" /><span>Your Next Watch</span></label>
                                 <div class="filter-dropdown-divider"></div>
                                 <div class="filter-dropdown-label">Status</div>
