@@ -853,8 +853,6 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function advInUse(el) {
         var kind = el.getAttribute('data-adv') || '';
         if (kind === 'check') return !!el.querySelector('input[type="checkbox"]:checked');
-        // A checkbox that is on by default: in use when it is switched off.
-        if (kind === 'check-on') return !!el.querySelector('input[type="checkbox"]:not(:checked)');
         if (kind === 'text') return !!((el.querySelector('input[type="text"]') || {}).value || '').trim();
         // The AI system prompt: in use when it is not the default (empty = default).
         if (kind === 'sysprompt') {
