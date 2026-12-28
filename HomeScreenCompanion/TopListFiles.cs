@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace HomeScreenCompanion
 {
@@ -28,7 +29,7 @@ namespace HomeScreenCompanion
         private static readonly string[] Extensions = { ".strm", ".nfo", ".jpg" };
         private static readonly string[] Images = { ".jpg", "-thumb.jpg" };
 
-        // A resolution in the film's file name, used when Emby has not read the file ("Film - 4K.strm").
+        // A resolution in the film's file name, used when the file has not been read ("Film - 4K.strm").
         private static readonly Regex NamedResolution = new Regex(
             @"(?<![\p{L}\p{N}])(4320p|8k|2160p|4k|uhd|1440p|1080[pi]|720[pi]|576[pi]|480[pi])(?![\p{L}\p{N}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -56,11 +57,14 @@ namespace HomeScreenCompanion
 
         /// <summary>
         /// Where the files of a list's copies go: the film's folder name → their path without extension.
+        /// Can take a while the first time: the files Emby has not read are read for the name (FilmFileInfo).
         /// </summary>
-        internal static Dictionary<string, string> Places(string listFolder, string listName, IEnumerable<(string Folder, BaseItem Film)> films) =>
-            PlacesFor(listFolder, listName, films.Select(f => (f.Folder, (BaseItem?)f.Film, f.Film.Path)).ToList());
+        internal static Dictionary<string, string> Places(string listFolder, string listName, IEnumerable<(string Folder, BaseItem Film)> films,
+            Action<string>? log = null, CancellationToken cancellationToken = default) =>
+            PlacesFor(listFolder, listName, films.Select(f => (f.Folder, (BaseItem?)f.Film, f.Film.Path)).ToList(), log, cancellationToken);
 
-        private static Dictionary<string, string> PlacesFor(string listFolder, string listName, List<(string Folder, BaseItem? Film, string FilmPath)> films)
+        private static Dictionary<string, string> PlacesFor(string listFolder, string listName, List<(string Folder, BaseItem? Film, string FilmPath)> films,
+            Action<string>? log, CancellationToken cancellationToken)
         {
             var places = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (TopListVersionName.IsPlain(TopListVersionName.Template))
@@ -73,7 +77,11 @@ namespace HomeScreenCompanion
                     places[n.Folder] = parts[RankedCollections.PartNumber.Replace(n.Name, "#")] > 1
                         ? Path.Combine(listFolder, n.Folder, n.Name) : Path.Combine(listFolder, n.Name);
             }
-            else foreach (var f in films) places[f.Folder] = Path.Combine(listFolder, f.Folder, NameFor(f.Film, f.FilmPath, listFolder, f.Folder, listName));
+            else
+            {
+                FilmFileInfo.Read(films.Where(f => f.Film != null).Select(f => f.Film!), TopListVersionName.Template, log, cancellationToken);
+                foreach (var f in films) places[f.Folder] = Path.Combine(listFolder, f.Folder, NameFor(f.Film, f.FilmPath, listFolder, f.Folder, listName));
+            }
             return places;
         }
 
@@ -90,7 +98,7 @@ namespace HomeScreenCompanion
         private static string NameFor(BaseItem? film, string filmPath, string listFolder, string folderName, string listName)
         {
             var template = TopListVersionName.Template;
-            var values = TopListVersionName.FromStreams(film);
+            var values = TopListVersionName.FromFilm(film);
             if (values.Quality.Length == 0) values.Quality = QualityInName(filmPath);
             values.List = listName;
             try { values.FilmFile = Path.GetFileNameWithoutExtension(filmPath) ?? ""; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
@@ -117,7 +125,7 @@ namespace HomeScreenCompanion
 
         private static readonly Regex TitleAndYear = new Regex(@"^(.+) \((\d{4})\)$", RegexOptions.CultureInvariant);
 
-        private static string QualityInName(string path)
+        internal static string QualityInName(string path)
         {
             string name;
             try { name = Path.GetFileNameWithoutExtension(path) ?? ""; } catch { return ""; }
@@ -263,7 +271,8 @@ namespace HomeScreenCompanion
         /// page): when the template or a film's quality changed. filmAt: the film at a path.
         /// True when a file was renamed (Emby has to read the folder again).
         /// </summary>
-        internal static bool Rename(string listFolder, string listName, Func<string, BaseItem?> filmAt)
+        internal static bool Rename(string listFolder, string listName, Func<string, BaseItem?> filmAt,
+            Action<string>? log = null, CancellationToken cancellationToken = default)
         {
             listFolder = listFolder.TrimEnd(Path.DirectorySeparatorChar);
             var films = new List<(string Folder, BaseItem? Film, string FilmPath)>();
@@ -284,7 +293,7 @@ namespace HomeScreenCompanion
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             }
             bool renamed = false;
-            var places = PlacesFor(listFolder, listName, films);
+            var places = PlacesFor(listFolder, listName, films, log, cancellationToken);
             foreach (var kv in places)
                 if (has[kv.Key] != kv.Value) renamed |= MoveOld(listFolder, kv.Key, kv.Value, strmToo: true);
             if (renamed) CleanUp(listFolder, places.Values);

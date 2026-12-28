@@ -80,6 +80,7 @@ namespace HomeScreenCompanion
             RankedCopyGuard.Initialize(_libraryManager, _collectionManager, _logger);
             RealTimeTagger.Initialize(_libraryManager, _logger);
             ShowTopList.Initialize(_itemRepository, _mediaSourceManager);
+            FilmFileInfo.Initialize(_libraryManager, _mediaSourceManager, _jsonSerializer);
             ShowCopyStatus.Initialize(_libraryManager, _userManager, _userDataManager, _itemRepository, _jsonSerializer, _logger);
 
             // Last run logs survive a restart (shown in the log modal and "Last run").

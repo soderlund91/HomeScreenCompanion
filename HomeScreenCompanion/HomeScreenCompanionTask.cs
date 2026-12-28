@@ -9419,7 +9419,8 @@ namespace HomeScreenCompanion
                     if (!seenKeys.Add(filmFolder)) continue;
                     chosen.Add((filmFolder, item));
                 }
-                var places = TopListFiles.Places(folderPath, SourceTopLists.TitleOf(tl), chosen);
+                var places = TopListFiles.Places(folderPath, SourceTopLists.TitleOf(tl), chosen,
+                    m => _log.Info($"Top-list '{tl.TagName}': {m}"), cancellationToken);
                 var selected = chosen.Select(c => (c.Folder, Files: places[c.Folder], Item: c.Film)).ToList();
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
@@ -9653,7 +9654,8 @@ namespace HomeScreenCompanion
             try
             {
                 // Copies with a new name are new items to Emby: the old ones go, the library is read once.
-                if (TopListFiles.Rename(folderPath, SourceTopLists.TitleOf(tl), path => _libraryManager.FindByPath(path, false)))
+                if (TopListFiles.Rename(folderPath, SourceTopLists.TitleOf(tl), path => _libraryManager.FindByPath(path, false),
+                    m => _log.Info($"Top-list '{tl.TagName}': {m}"), cancellationToken))
                 {
                     foreach (var stale in TopListCopiesIn(folderPath).Where(c => !File.Exists(c.Path)))
                     {

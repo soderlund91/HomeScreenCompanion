@@ -28,7 +28,7 @@ namespace HomeScreenCompanion
         }
 
         internal static readonly string[] Names = { "title", "year", "quality", "hdr", "video", "audio", "list" };
-        // The ones read from the film's file: not known until Emby has read it.
+        // The ones read from the film's file. Emby has read an .mkv, but not a .strm: FilmFileInfo does that.
         private static readonly string[] FromFile = { "quality", "hdr", "video", "audio" };
 
         private static readonly string[] Qualities = { "8K", "4K", "1440p", "1080p", "720p", "SD" };
@@ -53,7 +53,7 @@ namespace HomeScreenCompanion
             public string Title = "", Year = "", Quality = "", Hdr = "", Video = "", Audio = "", List = "";
             /// <summary>The film's own file name (see <see cref="ShownWhole"/>).</summary>
             public string FilmFile = "";
-            /// <summary>Emby has read the file: an empty HDR then means there is none, not that it is unknown.</summary>
+            /// <summary>The file has been read: an empty HDR then means there is none, not that it is unknown.</summary>
             public bool FileRead;
 
             internal string Get(string name)
@@ -82,12 +82,36 @@ namespace HomeScreenCompanion
             }
         }
 
-        /// <summary>What Emby has read from the film's file.</summary>
-        internal static Values FromStreams(BaseItem? film)
+        /// <summary>What is known about the film's file: from Emby, else what HSC read itself (<see cref="FilmFileInfo"/>).</summary>
+        internal static Values FromFilm(BaseItem? film)
+        {
+            if (film == null) return new Values();
+            var values = FromStreams(StreamsOf(film));
+            if (!values.FileRead) FilmFileInfo.Fill(film, values);
+            return values;
+        }
+
+        private static List<MediaStream>? StreamsOf(BaseItem film)
+        {
+            try { return film.GetMediaStreams(); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return null; }
+        }
+
+        /// <summary>
+        /// Whether a name from this template needs the film's file read: Emby has not done it, and a variable
+        /// is not known. The quality alone can be in the file name ("Film - 4K.strm").
+        /// </summary>
+        internal static bool NeedsFile(BaseItem film, string template)
+        {
+            var used = Variable.Matches(template ?? "").Cast<Match>().Select(m => m.Groups[1].Value.ToLowerInvariant())
+                .Where(n => FromFile.Contains(n)).Distinct().ToList();
+            if (used.Count == 0) return false;
+            if (used.Count == 1 && used[0] == "quality" && TopListFiles.QualityInName(film.Path).Length > 0) return false;
+            return !FromStreams(StreamsOf(film)).FileRead;
+        }
+
+        internal static Values FromStreams(List<MediaStream>? streams)
         {
             var values = new Values();
-            List<MediaStream>? streams = null;
-            try { streams = film?.GetMediaStreams(); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             if (streams == null) return values;
             // The main one, as for the resolution rules: the default stream if one is marked, else the first.
             var videos = streams.Where(s => s.Type == MediaStreamType.Video).ToList();
@@ -245,7 +269,7 @@ namespace HomeScreenCompanion
         }
 
         /// <summary>
-        /// Emby has not read the film's file (or lost what it read), so parts of the name are not known:
+        /// The film's file could not be read (or Emby lost what it read), so parts of the name are not known:
         /// whether the name a copy already has is the same one with those parts filled in. Such a copy
         /// keeps it, so it is not made again back and forth.
         /// </summary>
@@ -270,7 +294,7 @@ namespace HomeScreenCompanion
                 .Where(v => { var m = Variable.Match(v); return !m.Success || m.Value != v || !Names.Contains(m.Groups[1].Value.ToLowerInvariant()); })
                 .Distinct().ToList();
 
-        /// <summary>The settings page's example: a film Emby has read, and one it has not.</summary>
+        /// <summary>The settings page's example: a film whose file can be read, and one that cannot.</summary>
         internal static (string Known, string Unknown) Preview(string template) => (
             FileName(template, new Values { Title = "Top Gun", Year = "1986", Quality = "4K", Hdr = "Dolby Vision", Video = "HEVC", Audio = "Atmos", List = "Top 10 Movies", FileRead = true }),
             FileName(template, new Values { Title = "Top Gun", Year = "1986", List = "Top 10 Movies" }));

@@ -10304,7 +10304,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             .then(function (res) {
                 if (asked !== view._hscNameAsked) return;
                 box.innerHTML = '<div><span>Example:</span> ' + escapeHtml(res.Known) + '</div>'
-                    + (res.Unknown !== res.Known ? '<div><span>Before Emby has read the file:</span> ' + escapeHtml(res.Unknown) + '</div>' : '');
+                    + (res.Unknown !== res.Known ? '<div><span>If the file can\'t be read:</span> ' + escapeHtml(res.Unknown) + '</div>' : '');
                 box.style.display = '';
                 var notes = [];
                 if ((res.NotVariables || []).length) notes.push(res.NotVariables.join(', ') + (res.NotVariables.length > 1 ? ' are not variables and are shown as they are written.' : ' is not a variable and is shown as it is written.'));
