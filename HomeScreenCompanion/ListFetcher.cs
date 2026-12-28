@@ -264,8 +264,20 @@ namespace HomeScreenCompanion
             }
         }
 
+        // LastError of a link to MDBList's search page (IsMdblistSearch): the page says the same under the
+        // URL field (mdblistSearchNote in configPage.js).
+        internal const string MdblistSearchLink = "this link is a search on MDBList, not a list, and MDBList opens it only on its own website";
+
+        // mdblist.com/movies/?preset=… (a saved filter) or with filters: the website's search page. MDBList
+        // answers it for nobody but a visitor on the site (403, and 405 from the API), so it is never asked for.
+        private static bool IsMdblistSearch(string url) =>
+            Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var uri)
+            && (uri.Host.Equals("mdblist.com", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals("www.mdblist.com", StringComparison.OrdinalIgnoreCase))
+            && (uri.AbsolutePath.TrimEnd('/').Equals("/movies", StringComparison.OrdinalIgnoreCase) || uri.AbsolutePath.TrimEnd('/').Equals("/shows", StringComparison.OrdinalIgnoreCase));
+
         private async Task<List<ExternalItemDto>> FetchMdblist(string listUrl, string apiKey, int limit, HitCounter? hits, CancellationToken cancellationToken)
         {
+            if (IsMdblistSearch(listUrl)) { LastError = MdblistSearchLink; return new List<ExternalItemDto>(); }
             if (IsMdblistOfficialList(listUrl) || string.IsNullOrWhiteSpace(apiKey))
                 return await FetchMdblistLegacy(listUrl, limit, hits, cancellationToken);
             else

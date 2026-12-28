@@ -708,7 +708,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function getUrlRowHtml(value, limit) {
         var val = value || '';
         var lim = limit !== undefined ? limit : 0;
-        var note = mdblistFilterNote(val);
+        var note = mdblistUrlNote(val);
         return `
             <div class="url-row" style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px;">
                 <div style="flex-grow:1;">
@@ -723,6 +723,18 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 <div class="url-filter-note fieldDescription" style="display:${note ? 'block' : 'none'}; flex-basis:100%; margin-top:-6px; color:var(--hsc-warning-text);"><i class="md-icon" style="font-size:1em; vertical-align:-2px; margin-right:4px;">warning</i><span>${escapeHtml(note)}</span></div>
             </div>`;
     }
+
+    // A link to MDBList's search page (a saved filter, ?preset=163656, or any other search) opens only on
+    // MDBList's own website: the server never reads it (ListFetcher.IsMdblistSearch, same test).
+    function mdblistSearchNote(url) {
+        var u;
+        try { u = new URL((url || '').trim()); } catch (e) { return ''; }
+        if (!/^(www\.)?mdblist\.com$/i.test(u.hostname) || !/^\/(movies|shows)\/*$/i.test(u.pathname)) return '';
+        return 'This link is a search on MDBList, not a list, so the plugin cannot read it. On MDBList, save the search as a dynamic list with Create List, and paste that list\'s address (mdblist.com/lists/…) here.';
+    }
+
+    // The warning under an MDBList URL, or ''.
+    function mdblistUrlNote(url) { return mdblistSearchNote(url) || mdblistFilterNote(url); }
 
     // MDBList's JustWatch chart page takes filters (?locale=de_DE&rank=7...), but its JSON feed and
     // API ignore them and always give the default chart. Returns the warning for such a URL, else ''.
@@ -744,7 +756,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function updateMdblistFilterNote(uRow) {
         var el = uRow && uRow.querySelector('.url-filter-note');
         if (!el) return;
-        var note = mdblistFilterNote(uRow.querySelector('.txtTagUrl').value);
+        var note = mdblistUrlNote(uRow.querySelector('.txtTagUrl').value);
         el.querySelector('span').textContent = note;
         el.style.display = note ? 'block' : 'none';
     }

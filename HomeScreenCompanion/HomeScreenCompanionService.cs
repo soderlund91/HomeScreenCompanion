@@ -1385,6 +1385,9 @@ public class HomeScreenCompanionService : IService
 
                 if (items == null || items.Count == 0)
                 {
+                    // Nothing to check in the URL or the keys: the link itself cannot be read.
+                    if (fetcher.LastError == ListFetcher.MdblistSearchLink)
+                        return new TestUrlResponse { Success = false, Message = "This link is a search on MDBList, not a list, so the plugin cannot read it. Open the search on MDBList, save it as a dynamic list with Create List, and use that list's address (mdblist.com/lists/…) here." };
                     return new TestUrlResponse { Success = false, Message = fetcher.LastError != null
                         ? $"No items found ({fetcher.LastError}). Check URL and API Keys."
                         : "No items found. Check URL and API Keys." };
