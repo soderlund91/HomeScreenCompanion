@@ -295,7 +295,7 @@ namespace HomeScreenCompanion
 
         private static string SeriesFolderName(BaseItem series, HashSet<string> used)
         {
-            var name = SanitizeName(series.Name).Trim();
+            var name = SanitizeName(series.Name).Trim().Replace('|', '_');   // see TopListFiles.FolderName
             if (series.ProductionYear.HasValue && series.ProductionYear > 0) name += $" ({series.ProductionYear})";
             var candidate = name;
             for (int i = 2; !used.Add(candidate); i++) candidate = $"{name} [{i}]";

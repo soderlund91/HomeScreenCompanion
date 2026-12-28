@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -230,22 +231,24 @@ namespace HomeScreenCompanion
             // Desired files: one stable "<Title (Year)>.strm" per film (named like the top-list
             // copies), never carrying the rank: a reorder then only changes the copies' SortName and
             // nothing is deleted, recreated, merged or probed again. Films sharing a title and year
-            // all get their id appended, so a name never depends on the list order.
+            // all get their id appended, so a name never depends on the list order; so do films whose
+            // names Emby reads as the parts of one film ("Larva Part 2 (2016)", "Larva Part 3 (2016)").
             int digits = Math.Max(2, movies.Count.ToString().Length);
             string TitleOf(BaseItem m)
             {
                 var t = Sanitize(m.Name);
                 if (m.ProductionYear.HasValue && m.ProductionYear > 0) t += $" ({m.ProductionYear})";
-                return t;
+                return SampleWord.Replace(t, "$1-$2");
             }
-            var titleCounts = movies.GroupBy(TitleOf, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+            string PartKey(string t) => PartNumber.Replace(t, "#");
+            var titleCounts = movies.GroupBy(m => PartKey(TitleOf(m)), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
             var wanted = new List<(string Rank, string BaseName, BaseItem Item)>();
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < movies.Count; i++)
             {
                 var m = movies[i];
                 var baseName = TitleOf(m);
-                if (titleCounts[baseName] > 1)
+                if (titleCounts[PartKey(baseName)] > 1)
                 {
                     var id = m.GetProviderId("Imdb");
                     if (string.IsNullOrEmpty(id)) id = m.GetProviderId("Tmdb");
@@ -578,6 +581,12 @@ namespace HomeScreenCompanion
             }
             return true;
         }
+
+        // Files side by side: Emby (4.10.2, tested 2026-12-28) makes one film of names that differ only in a
+        // part number, and never adds a file with the word "sample" in its name. The list would wait for
+        // the missing copy at every sync.
+        private static readonly Regex PartNumber = new Regex(@"[ _.-]*(?:cd|dvd|part|pt|dis[ck])[ _.-]*[0-9]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        private static readonly Regex SampleWord = new Regex(@"(?<![\p{L}\p{N}])(sam)(ple)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // Writes a copy's .nfo, then its .strm (Emby creates the item when it sees the .strm, the
         // nfo must be there already). True when either changed.

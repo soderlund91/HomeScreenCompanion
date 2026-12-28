@@ -36,11 +36,20 @@ namespace HomeScreenCompanion
         /// <summary>The film's folder in the list's folder: "Title (Year)". Two films with the same one: the first is kept.</summary>
         internal static string FolderName(BaseItem film)
         {
-            var name = SafeName(film.Name);
+            // "|": Emby puts it between the images it saves for an item, so a poster in such a folder is lost.
+            var name = SafeName(film.Name).Replace('|', '_');
             if (film.ProductionYear.HasValue && film.ProductionYear > 0) name += $" ({film.ProductionYear})";
             name = name.TrimEnd(' ', '.');   // Windows drops them, and the paths would not match
+            if (SkippedByEmby.Contains(name)) name += " (film)";
             return name.Length == 0 ? "unknown" : name;
         }
+
+        // Folder names Emby never looks in (4.10.2, tested 2026-12-28): a film called that, without a
+        // year, would never get its copy, and every sync would wait for it.
+        private static readonly HashSet<string> SkippedByEmby = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "trailers", "backdrops", "metadata", "theme-music", "extrafanart", "extrathumbs", "ps3_update", "ps3_vprm", "system volume information", "#recycle", "@eadir", "@recycle", "@recently-snapshot"
+        };
 
         /// <summary>
         /// The copy's file name without extension: "4K - top-list", or "top-list" when the quality is
