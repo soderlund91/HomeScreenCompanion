@@ -964,6 +964,8 @@ namespace HomeScreenCompanion
         public List<string> Applied { get; set; } = new List<string>();
         public List<string> Warnings { get; set; } = new List<string>();
         public List<TopListLibraryInfo> TopListsNeedingLibrary { get; set; } = new List<TopListLibraryInfo>();
+        /// <summary>Dry run is on after the restore: the sync the page starts only simulates.</summary>
+        public bool DryRun { get; set; }
     }
 
     // Top-lists whose Emby library could not be found after an import. The UI can run the
@@ -4753,6 +4755,7 @@ public class HomeScreenCompanionService : IService
                 plugin.SaveConfiguration();
                 if (mirrorChanged) TopListCollectionMirror.QueueFullSync();
                 response.Success = true;
+                response.DryRun = config.DryRunMode;
                 response.Message = $"Restored {response.Applied.Count} section(s).";
                 return response;
             }

@@ -14006,6 +14006,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         renderStep1();
     }
 
+    // Starts one of HSC's tasks through the plugin, so the tasks hidden from Emby's Scheduled
+    // Tasks (which Emby's own task list may leave out) can be run here too.
+    function startHscTask(key) {
+        var headers = { 'Content-Type': 'application/json' };
+        var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
+        if (token) headers['X-Emby-Token'] = token;
+        return fetch(window.ApiClient.getUrl('HomeScreenCompanion/RunTask'), {
+            method: 'POST', headers: headers, body: JSON.stringify({ Key: key })
+        }).then(function (r) { return r.json(); });
+    }
+
     // ── Backup & Restore ─────────────────────────────────────────────────────────────
     // Sections mirror the server's BackupFile. Only configuration is exported; everything the
     // sync tasks generate (tags, collections, playlists, top-list files, images) is rebuilt on run.
@@ -14754,6 +14765,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '<p style="' + _backupHintStyle + 'margin-bottom:6px;">' + fileInfo + '</p>' +
             '<p style="' + _backupHintStyle + '">Select what to restore. Each selected section <strong>replaces</strong> the current configuration on the server immediately. Sections you leave unchecked are not touched.</p>' +
             '<div style="margin-bottom:16px;">' + buildBackupSectionsHtml(info.sections, 'chkRestoreSection') + '</div>' +
+            '<label class="restore-sync-choice" style="display:flex;align-items:flex-start;gap:10px;margin-bottom:16px;cursor:pointer;">' +
+            '<input type="checkbox" class="chkRestoreSync" checked style="margin-top:3px;" />' +
+            '<span style="flex:1;">' +
+            '<span style="display:block;font-weight:600;font-size:0.95em;">Run a sync afterwards</span>' +
+            '<span style="display:block;font-size:0.82em;opacity:0.65;margin-top:2px;">Makes what the backup has, and removes from Emby what newer sources have made. Same as <em>Sync tags and collections</em> in the Run menu, so Copy &amp; Sync is not included. Untick it to look over the settings first.</span>' +
+            '</span></label>' +
             '<div class="backup-error" style="color:var(--hsc-danger-text);font-size:0.85em;min-height:1.2em;margin-bottom:6px;"></div>' +
             '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;">' +
             '<button type="button" class="btnRestoreCancel hsc-mbtn hsc-btn-secondary">Cancel</button>' +
@@ -14761,11 +14778,20 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '</div>'
         );
         modal.querySelector('.btnRestoreCancel').addEventListener('click', modal.close);
+        // API keys and saved filters alone change nothing in Emby: no sync to offer.
+        function syncMatters() {
+            var f = readBackupSectionFlags(modal, 'chkRestoreSection');
+            return !!(f.Settings || f.Tags || f.TopLists || f.HomeSync);
+        }
+        function showSyncChoice() { modal.querySelector('.restore-sync-choice').style.display = syncMatters() ? 'flex' : 'none'; }
+        modal.querySelectorAll('.chkRestoreSection').forEach(function (c) { c.addEventListener('change', showSyncChoice); });
+        showSyncChoice();
         modal.querySelector('.btnRestoreApply').addEventListener('click', function () {
             var btn = this;
             var errEl = modal.querySelector('.backup-error');
             var flags = readBackupSectionFlags(modal, 'chkRestoreSection');
             if (!Object.keys(flags).some(function (k) { return flags[k]; })) { errEl.textContent = 'Select at least one section.'; return; }
+            var sync = !syncMatters() ? 'none' : modal.querySelector('.chkRestoreSync').checked ? 'run' : 'later';
             errEl.textContent = '';
             btn.disabled = true;
             btn.innerHTML = 'Restoring <span class="tc-dot-loader"><span></span><span></span><span></span></span>';
@@ -14782,7 +14808,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (!result || !result.Success) throw new Error((result && result.Message) || 'Unknown error');
                 delete modal.dataset.busy;
                 if (typeof onRestored === 'function') onRestored(result);
-                renderRestoreResult(modal, result);
+                renderRestoreResult(modal, result, sync);
             })
             .catch(function (err) {
                 delete modal.dataset.busy;
@@ -14793,7 +14819,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
-    function renderRestoreResult(modal, result) {
+    // sync: 'run' = start a sync (owner 2026-12-28), 'later' = the user unticked it, 'none' = nothing to sync.
+    function renderRestoreResult(modal, result, sync) {
         function escHtml(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
         var pending = result.TopListsNeedingLibrary || [];
         var listStyle = 'margin:0 0 14px;padding-left:20px;font-size:0.9em;line-height:1.5;';
@@ -14820,14 +14847,47 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '</div>';
         }
 
-        html += '<p style="' + _backupHintStyle + '">Run a sync afterwards to rebuild tags, collections, playlists and home sections from the restored configuration.</p>' +
-            '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;padding-top:14px;border-top:1px solid var(--line-color);">' +
+        if (sync === 'later')
+            html += '<p style="' + _backupHintStyle + '">Run a sync when you are ready (<em>Run → Sync tags and collections</em>, or the daily one). Until then Emby still has what your sources made before the restore.</p>';
+        else if (sync === 'run')
+            html += '<div class="hsc-callout" style="margin-bottom:14px;"><i class="md-icon">sync</i><span class="restore-sync-status">' +
+                (pending.length > 0 ? 'The sync starts when the libraries have been created, or when you close this window.' : 'Starting the sync…') + '</span></div>';
+        html += '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;padding-top:14px;border-top:1px solid var(--line-color);">' +
             (pending.length > 0 ? '<button type="button" class="btnRestoreCreateLibs hsc-mbtn hsc-btn-primary"><i class="md-icon" style="font-size:1em;vertical-align:middle;margin-right:6px;">library_add</i>Create libraries now</button>' : '') +
             '<button type="button" class="btnRestoreDone hsc-mbtn ' + (pending.length > 0 ? 'hsc-btn-secondary' : 'hsc-btn-primary') + '">Close</button>' +
             '</div>';
 
         modal.renderBox(html);
-        modal.querySelector('.btnRestoreDone').addEventListener('click', modal.close);
+
+        // One start only: at once, or after the libraries (their steps save the settings too, so a run
+        // must not start in the middle of them). Closed while they are being made: when they are done.
+        var syncStarted = sync !== 'run';
+        var closeShell = modal.close;
+        function startRestoreSync() {
+            if (syncStarted) return;
+            syncStarted = true;
+            startHscTask('HomeScreenCompanionSyncTask').then(function (res) {
+                if (!res || !res.Success) throw new Error((res && res.Message) || 'unknown error');
+                var text = /already running/i.test(res.Message || '') ? 'A sync is already running.' : 'The sync has started.';
+                if (result.DryRun) text += ' Dry run is on, so it only simulates: nothing changes in Emby until you turn Dry run off and run a sync.';
+                var el = document.body.contains(modal) && modal.querySelector('.restore-sync-status');
+                if (el) el.textContent = text + (result.DryRun ? '' : ' Follow it under Last run at the top of the page, or in Logs.');
+                else showToast(text);
+                var view = activeView();
+                if (view) setTimeout(function () { refreshStatus(view); }, 500);
+            }).catch(function (e) {
+                var text = 'The sync could not be started: ' + String(e.message || e).replace(/\.+$/, '') + '. Start it with Run → Sync tags and collections.';
+                var el = document.body.contains(modal) && modal.querySelector('.restore-sync-status');
+                if (el) { el.textContent = text; el.style.color = 'var(--hsc-danger-text)'; }
+                else window.Dashboard.alert(text);
+            });
+        }
+        modal.close = function () {
+            closeShell();
+            if (!modal.dataset.busy) startRestoreSync();
+        };
+        modal.querySelector('.btnRestoreDone').addEventListener('click', function () { modal.close(); });
+        if (pending.length === 0) startRestoreSync();
 
         var createBtn = modal.querySelector('.btnRestoreCreateLibs');
         if (createBtn) {
@@ -14849,7 +14909,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             executeTopListCreationSteps(
                                 tl.TagName, tl.CustomName || tl.TagName, tl.UserIds || [], tl.DisplayMode || '', tl.CustomName || tl.TagName,
                                 tl.ImageType || '', tl.MaxItems || 0, { FolderPath: tl.FolderPath, FilesCreated: 0 },
-                                { saveBtn: dummyBtn, errEl: dummyErr, modal: dummyModal, badgeStyle: tl.BadgeStyle || 'neutral', badgeOptions: tl.BadgeOptions || '', cardSizeOffset: tl.CardSizeOffset, silent: true, closeHandler: resolve }
+                                { saveBtn: dummyBtn, errEl: dummyErr, modal: dummyModal, badgeStyle: tl.BadgeStyle || 'neutral', badgeOptions: tl.BadgeOptions || '', cardSizeOffset: tl.CardSizeOffset, contentType: tl.ContentType || 'Movies', silent: true, closeHandler: resolve }
                             ).catch(reject);
                         }).catch(function (err) {
                             failures.push((tl.CustomName || tl.TagName) + ': ' + (err && err.message ? err.message : err));
@@ -14860,7 +14920,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     modal.querySelector('.btnRestoreDone').disabled = false;
                     if (failures.length === 0) {
                         progressEl.style.color = 'var(--hsc-primary)';
-                        progressEl.textContent = 'All ' + pending.length + ' librar' + (pending.length === 1 ? 'y' : 'ies') + ' created. Finishing touches continue in the background.';
+                        progressEl.textContent = (pending.length === 1 ? 'Library created.' : 'All ' + pending.length + ' libraries created.') + ' Finishing touches continue in the background.';
                         createBtn.style.display = 'none';
                     } else {
                         progressEl.style.color = 'var(--hsc-danger-text)';
@@ -14869,6 +14929,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     }
                     var tlContainer = document.querySelector('#tlContainer');
                     if (tlContainer) tlContainer.dataset.loaded = '';
+                    // Some failed and the window is open: they can be tried again, the sync starts when it is closed.
+                    if (failures.length === 0 || !document.body.contains(modal)) startRestoreSync();
                 });
             });
         }
@@ -17002,17 +17064,6 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             syncMenu.classList.remove('open');
             setOtherOpen(false);
         }
-        // Starts one of HSC's tasks through the plugin, so the tasks hidden from Emby's Scheduled
-        // Tasks (which Emby's own task list may leave out) can be run here too.
-        function startHscTask(key) {
-            var headers = { 'Content-Type': 'application/json' };
-            var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
-            if (token) headers['X-Emby-Token'] = token;
-            return fetch(window.ApiClient.getUrl('HomeScreenCompanion/RunTask'), {
-                method: 'POST', headers: headers, body: JSON.stringify({ Key: key })
-            }).then(function (r) { return r.json(); });
-        }
-
         function runTask(key, label) {
             startHscTask(key).then(function (res) {
                 window.Dashboard.alert(res && res.Success ? (res.Message || label + ' started!') : 'Could not start ' + label + (res && res.Message ? ': ' + res.Message : ''));
