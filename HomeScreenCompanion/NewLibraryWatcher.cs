@@ -98,7 +98,9 @@ namespace HomeScreenCompanion
                     _logger.Debug($"[Libraries] [Dry run] {RunLog.Plural(foreign.Count, "new library")}: the Top-list section sync would run");
                     return;
                 }
-                Save(current);
+                // Only when the libraries changed: this check follows every scheduled task (two of HSC's
+                // own run every 15 minutes), and a write each time kept a NAS's disks awake (issue #58).
+                if (!known.SetEquals(current)) Save(current);
                 if (foreign.Count == 0) return;
 
                 var names = _libraryManager.GetVirtualFolders()

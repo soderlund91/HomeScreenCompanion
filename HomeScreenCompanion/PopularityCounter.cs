@@ -24,7 +24,7 @@ namespace HomeScreenCompanion
         private readonly IUserManager _userManager;
         private readonly IUserDataManager _userDataManager;
         private readonly Dictionary<long, List<UserItemData>> _recordsByUser = new Dictionary<long, List<UserItemData>>();
-
+        private readonly Dictionary<long, Dictionary<string, UserItemData>> _byKey = new Dictionary<long, Dictionary<string, UserItemData>>();
 
         public PopularityCounter(ILibraryManager libraryManager, IUserManager userManager, IUserDataManager userDataManager)
         {
@@ -131,7 +131,8 @@ namespace HomeScreenCompanion
         /// <summary>
         /// The film a movie item belongs to: a film's versions are separate items with the same IMDb
         /// id (else TMDb id; a version with only a TMDb id joins the film another version links to
-        /// that TMDb id). Anything that is not a movie is its own item.
+        /// that TMDb id), and a hand-picked or pinned film's merged versions are that film whatever
+        /// their ids (TitleRefs.Picked). Anything that is not a movie is its own item.
         /// </summary>
         internal static Func<BaseItem, string> FilmKeys(IEnumerable<BaseItem> scope)
         {
@@ -144,6 +145,8 @@ namespace HomeScreenCompanion
             return item =>
             {
                 if (!(item is Movie)) return item.Id.ToString("N");
+                // A hand-picked or pinned film's versions are that film, whatever their ids.
+                item = TitleRefs.FilmOf(item);
                 string imdb = item.GetProviderId("Imdb"), tmdb = item.GetProviderId("Tmdb");
                 if (string.IsNullOrEmpty(imdb) && !string.IsNullOrEmpty(tmdb)) imdbByTmdb.TryGetValue(tmdb, out imdb);
                 return !string.IsNullOrEmpty(imdb) ? "imdb:" + imdb
@@ -169,6 +172,22 @@ namespace HomeScreenCompanion
             if (!_recordsByUser.TryGetValue(userInternalId, out var records))
                 _recordsByUser[userInternalId] = records = _userDataManager.GetAllUserData(userInternalId) ?? new List<UserItemData>();
             return records;
+        }
+
+        // The user's record with this key (KeyOf), null when there is none.
+        internal UserItemData? RecordOf(long userInternalId, string key)
+        {
+            lock (_byKey)
+            {
+                if (!_byKey.TryGetValue(userInternalId, out var records))
+                {
+                    records = new Dictionary<string, UserItemData>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var r in RecordsOf(userInternalId))
+                        if (r.Key != null) records[r.Key] = r;
+                    _byKey[userInternalId] = records;
+                }
+                return records.TryGetValue(key, out var record) ? record : null;
+            }
         }
 
         internal static string KeyOf(BaseItem item)

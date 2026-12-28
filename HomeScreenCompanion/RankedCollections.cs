@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -216,11 +217,10 @@ namespace HomeScreenCompanion
                 {
                     // The list order is that of the first version listed; the version kept is the one
                     // ExtraVersionIds keeps.
-                    var imdb = item.GetProviderId("Imdb");
-                    var key = !string.IsNullOrEmpty(imdb) ? imdb : "id:" + item.InternalId;
+                    var key = HomeScreenCompanionTask.FilmKey(item) ?? "id:" + item.InternalId;
                     if (firstByKey.ContainsKey(key)) continue;
                     var keep = extra.Contains(item.InternalId)
-                        ? real.Where(r => r is Movie && string.Equals(r.GetProviderId("Imdb"), imdb, StringComparison.OrdinalIgnoreCase) && !extra.Contains(r.InternalId)).FirstOrDefault() ?? item
+                        ? real.Where(r => r is Movie && string.Equals(HomeScreenCompanionTask.FilmKey(r), key, StringComparison.OrdinalIgnoreCase) && !extra.Contains(r.InternalId)).FirstOrDefault() ?? item
                         : item;
                     firstByKey[key] = keep;
                     if (!string.IsNullOrEmpty(keep.Path)) movies.Add(keep);
@@ -231,22 +231,24 @@ namespace HomeScreenCompanion
             // Desired files: one stable "<Title (Year)>.strm" per film (named like the top-list
             // copies), never carrying the rank: a reorder then only changes the copies' SortName and
             // nothing is deleted, recreated, merged or probed again. Films sharing a title and year
-            // all get their id appended, so a name never depends on the list order.
+            // all get their id appended, so a name never depends on the list order; so do films whose
+            // names Emby reads as the parts of one film ("Larva Part 2 (2016)", "Larva Part 3 (2016)").
             int digits = Math.Max(2, movies.Count.ToString().Length);
             string TitleOf(BaseItem m)
             {
                 var t = Sanitize(m.Name);
                 if (m.ProductionYear.HasValue && m.ProductionYear > 0) t += $" ({m.ProductionYear})";
-                return t;
+                return SampleWord.Replace(t, "$1-$2");
             }
-            var titleCounts = movies.GroupBy(TitleOf, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+            string PartKey(string t) => PartNumber.Replace(t, "#");
+            var titleCounts = movies.GroupBy(m => PartKey(TitleOf(m)), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
             var wanted = new List<(string Rank, string BaseName, BaseItem Item)>();
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < movies.Count; i++)
             {
                 var m = movies[i];
                 var baseName = TitleOf(m);
-                if (titleCounts[baseName] > 1)
+                if (titleCounts[PartKey(baseName)] > 1)
                 {
                     var id = m.GetProviderId("Imdb");
                     if (string.IsNullOrEmpty(id)) id = m.GetProviderId("Tmdb");
@@ -271,7 +273,7 @@ namespace HomeScreenCompanion
             }
             foreach (var f in Directory.GetFiles(folderPath))
             {
-                if (keepFiles.Contains(Path.GetFileName(f))) continue;
+                if (keepFiles.Contains(Path.GetFileName(f)) || CopyTracks.Keep(f, usedNames)) continue;
                 try { File.Delete(f); filesChanged = true; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             }
 
@@ -390,13 +392,13 @@ namespace HomeScreenCompanion
         }
 
         // Copies whose film had no media info to copy (never probed) get a probe instead, so they
-        // still get a runtime. Called after the collection is updated: a probe still running saves
+        // still get a runtime (or lost streams the film cannot give back). Called after the collection is updated: a probe still running saves
         // the item it loaded and would drop a membership added meanwhile.
         internal static void Probe(List<BaseItem>? copies, IProviderManager providerManager, IFileSystem fileSystem, CancellationToken cancellationToken = default)
         {
             foreach (var c in copies ?? new List<BaseItem>())
             {
-                if (MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, c))
+                if (MergeTopListVersionsTask.QueueStrmProbe(providerManager, fileSystem, c, lostStreams: true))
                     GentleMode.Wrote(cancellationToken);
             }
         }
@@ -464,14 +466,22 @@ namespace HomeScreenCompanion
             if (changed) SaveSorted(sorted);
         }
 
-        // Rank as locked SortName, the real film's images, metadata and media info (one save),
-        // merged as a version. Returns whether the rank changed, how many writes it made (for
-        // GentleMode) and whether the copy still needs a probe (its film has no media info).
-        private static (bool Reranked, int Writes, bool NeedsProbe) PrepareCopy(BaseItem copy, BaseItem film, string rank, ILibraryManager libraryManager, RunLog log, CancellationToken cancellationToken)
+        // Each copy's place (by path), as the last sync gave it, for RankedCopyGuard: a save from an
+        // object read before the sync takes the place too. Lost on restart: the next sync sets it.
+        private static readonly Dictionary<string, string> Ranks = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        internal static string? RankOf(string? path)
         {
-            bool changed = false, reranked = false;
-            int writes = 0;
-            if (!string.Equals(copy.SortName, rank, StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(path)) return null;
+            lock (Ranks) return Ranks.TryGetValue(path!, out var r) ? r : null;
+        }
+
+        /// <summary>Gives the copy its place (null = not known, left as it is) and the film's images,
+        /// text and media info. True when the copy has to be saved.</summary>
+        internal static bool BringInLine(BaseItem copy, BaseItem film, string? rank, out bool reranked)
+        {
+            bool changed = reranked = false;
+            if (rank != null && !string.Equals(copy.SortName, rank, StringComparison.Ordinal))
             {
                 copy.SortName = rank;
                 changed = reranked = true;
@@ -490,16 +500,26 @@ namespace HomeScreenCompanion
             // runtime is marked played when stopped instead of getting a resume point).
             changed |= ShowTopList.SyncMetadata(copy, film, isSeries: true);
             changed |= ShowTopList.SyncVideoInfo(copy, film);
-            if (changed)
+            return changed;
+        }
+
+        // Rank as locked SortName, the real film's images, metadata and media info (one save),
+        // merged as a version. Returns whether the rank changed, how many writes it made (for
+        // GentleMode) and whether the copy still needs a probe (its film has no media info).
+        private static (bool Reranked, int Writes, bool NeedsProbe) PrepareCopy(BaseItem copy, BaseItem film, string rank, ILibraryManager libraryManager, RunLog log, CancellationToken cancellationToken)
+        {
+            int writes = 0;
+            lock (Ranks) Ranks[copy.Path] = rank;
+            if (BringInLine(copy, film, rank, out bool reranked))
             {
                 try { GentleMode.Timed("copy save", () => libraryManager.UpdateItem(copy, copy.Parent, ItemUpdateType.MetadataEdit, null)); writes++; }
                 catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}' could not be updated: {ex.Message}"); }
             }
-            bool needsProbe = false;
+            bool needsProbe = false, lostStreams = false;
             try
             {
-                if (GentleMode.TimedIfWrote("media streams", () => ShowTopList.CopyMediaStreams(copy, film))) writes++;
-                needsProbe = (copy.RunTimeTicks ?? 0) <= 0;
+                if (GentleMode.TimedIfWrote("media streams", () => ShowTopList.CopyMediaStreams(copy, film, out lostStreams))) writes++;
+                needsProbe = (copy.RunTimeTicks ?? 0) <= 0 || lostStreams;
             }
             catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}': media info could not be copied: {ex.Message}"); needsProbe = (copy.RunTimeTicks ?? 0) <= 0; }
             try
@@ -514,14 +534,7 @@ namespace HomeScreenCompanion
             // chosen, "Prioritize high quality") leaves that one first: Emby's merge would join the two.
             try
             {
-                bool detached = BestCopy.DetachFromOtherFilm(copy, film, libraryManager);
-                if (detached) writes++;
-                bool merged = !detached && film is Video v && v.GetAlternateVersionIds().Contains(copy.InternalId);
-                if (!merged && copy.Id != film.Id)
-                {
-                    GentleMode.Timed("merge", () => libraryManager.MergeItems(new[] { film, copy }));
-                    writes += 2;
-                }
+                writes += BestCopy.Link(film, new[] { copy }, libraryManager, "merge");
             }
             catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}' could not be merged with '{film.Name}': {ex.Message}"); }
             return (reranked, writes, needsProbe);
@@ -579,6 +592,12 @@ namespace HomeScreenCompanion
             }
             return true;
         }
+
+        // Files side by side: Emby (4.10.2, tested 2026-12-28) makes one film of names that differ only in a
+        // part number, and never adds a file with the word "sample" in its name. The list would wait for
+        // the missing copy at every sync.
+        internal static readonly Regex PartNumber = new Regex(@"[ _.-]*(?:cd|dvd|part|pt|dis[ck])[ _.-]*[0-9]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex SampleWord = new Regex(@"(?<![\p{L}\p{N}])(sam)(ple)(?![\p{L}\p{N}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // Writes a copy's .nfo, then its .strm (Emby creates the item when it sees the .strm, the
         // nfo must be there already). True when either changed.
@@ -643,7 +662,11 @@ namespace HomeScreenCompanion
         private static void UseLocalMetadataOnly(ILibraryManager libraryManager, long libInternalId, string? libName, RunLog log) =>
             UseHscLibraryOptions(libraryManager, libInternalId, libName, MovieTypes, "Ranked library", log);
 
-        internal static void UseHscLibraryOptions(ILibraryManager libraryManager, long libInternalId, string? libName, string[] typeNames, string label, RunLog log)
+        // excludeFromSearch: a top-list library (movies and shows) also stays out of Emby's global
+        // search, where its copies would otherwise appear next to their titles. A ranked library
+        // is left as it is.
+        internal static void UseHscLibraryOptions(ILibraryManager libraryManager, long libInternalId, string? libName, string[] typeNames, string label, RunLog log,
+            bool excludeFromSearch = false)
         {
             try
             {
@@ -666,16 +689,19 @@ namespace HomeScreenCompanion
                     fetchers = true;
                 }
                 bool monitor = options.EnableRealtimeMonitor;
-                if (!fetchers && !monitor) return;
+                bool search = excludeFromSearch && !options.ExcludeFromSearch;
+                if (!fetchers && !monitor && !search) return;
                 options.TypeOptions = types.ToArray();
                 options.EnableRealtimeMonitor = false;
+                if (search) options.ExcludeFromSearch = true;
                 folder.UpdateLibraryOptions(options);
                 var what = new List<string>();
                 if (fetchers) what.Add("no longer fetches metadata and images online (the copies take them from their films)");
                 if (monitor) what.Add("no longer watched for file changes (HSC refreshes it after writing)");
+                if (search) what.Add("now excluded from global search (its copies would appear next to their titles)");
                 log.Info($"    {label} '{libName}': {string.Join("; ", what)}");
             }
-            catch (Exception ex) { log.Warn($"{label} '{libName}': its metadata settings could not be updated: {ex.Message}"); }
+            catch (Exception ex) { log.Warn($"{label} '{libName}': its library settings could not be updated: {ex.Message}"); }
         }
 
         private static readonly ImageType[] CopyImageTypes = { ImageType.Primary, ImageType.Backdrop, ImageType.Logo, ImageType.Thumb };

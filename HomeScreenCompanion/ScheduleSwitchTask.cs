@@ -43,7 +43,38 @@ namespace HomeScreenCompanion
         // Not listed in Emby's Scheduled Tasks (the schedule clock: it only starts the Tag & Collection Sync when a schedule starts or ends). It still runs on its triggers.
         public bool IsHidden => true;
         public bool IsEnabled => true;
-        public bool IsLogged => true;
+        // Not logged: Emby saves a logged task's result in library.db after every run, a disk write every
+        // 15 minutes that kept a NAS's disks awake (issue #58). See StartFirstCheck for what follows.
+        public bool IsLogged => false;
+
+        /// <summary>
+        /// Called once at server start. Without a saved result (a new install: this task no longer saves
+        /// one) Emby waits an hour before the first run of an interval task, so a schedule could switch an
+        /// hour late. Then the first check is started here, and the trigger is set again when it is done:
+        /// its interval counts from that check. With an old saved result Emby runs the task a minute after
+        /// the start by itself.
+        /// </summary>
+        internal static Timer? StartFirstCheck(ITaskManager taskManager)
+        {
+            return new Timer(_ =>
+            {
+                try
+                {
+                    var worker = taskManager.ScheduledTasks.FirstOrDefault(w => w.ScheduledTask is ScheduleSwitchTask);
+                    if (worker == null || worker.LastExecutionResult != null || (worker.Triggers?.Length ?? 0) == 0) return;
+                    EventHandler<TaskCompletionEventArgs>? done = null;
+                    done = (s, e) =>
+                    {
+                        if (!(e.Task?.ScheduledTask is ScheduleSwitchTask)) return;
+                        taskManager.TaskCompleted -= done;
+                        try { worker.ReloadTriggerEvents(); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+                    };
+                    taskManager.TaskCompleted += done;
+                    taskManager.QueueScheduledTask<ScheduleSwitchTask>();
+                }
+                catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            }, null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
+        }
 
         public IEnumerable<TaskTriggerInfo> GetDefaultTriggers()
         {
@@ -75,11 +106,25 @@ namespace HomeScreenCompanion
             var changed = now.Where(kv => !was.TryGetValue(kv.Key, out var w) || w != kv.Value)
                 .Select(kv => $"{kv.Key} {(kv.Value ? "started" : "ended")}")
                 .Concat(was.Keys.Where(k => !now.ContainsKey(k)).Select(k => $"{k} removed")).ToList();
+            // Dry run: the sync only simulates the switch, so it is not saved as made; the first check
+            // after Dry Run is switched off makes it. The simulated sync runs once per change.
+            if (config.DryRunMode)
+            {
+                if (_dryRunState == state) { RunDueRotations(config); ShuffleRows(config, cancellationToken); return Task.CompletedTask; }
+                _dryRunState = state;
+                _logger.Info("Dry run — schedule changed ({0}); running the Tag & Collection Sync, which only simulates it. The switch is made once Dry Run is off", string.Join(", ", changed));
+                _taskManager.QueueScheduledTask<HomeScreenCompanionTask>();
+                return Task.CompletedTask;
+            }
+            _dryRunState = null;
             _logger.Info("Schedule changed ({0}); running the Tag & Collection Sync", string.Join(", ", changed));
             Save(statePath, state);
             _taskManager.QueueScheduledTask<HomeScreenCompanionTask>();
             return Task.CompletedTask;
         }
+
+        // The schedule state a dry run simulated a switch to (see Execute): in memory only.
+        private static string? _dryRunState;
 
         // Rotating rows on their way to the next item, or new or changed: only their Run Groups run.
         private void RunDueRotations(PluginConfiguration config)
@@ -89,9 +134,9 @@ namespace HomeScreenCompanion
             var due = config.Tags.Where(t => RotatingRow.Is(t) && t.Active && t.EnableHomeSection && !string.IsNullOrWhiteSpace(t.Tag)
                     && (t.HomeSectionUserIds?.Count ?? 0) > 0 && RotatingRow.Items(t).Count > 0
                     && HomeScreenCompanionTask.IsScheduleActive(t.ActiveIntervals, DateTime.Now) && RotatingRow.Due(t, _json))
-                .Select(t => string.IsNullOrWhiteSpace(t.Name) ? t.Tag : t.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                .Select(HomeScreenCompanionTask.GroupKey).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (due.Count == 0) return;
-            _logger.Info("Rotating row due; running {0}", string.Join(", ", due.Select(n => $"Run Group '{n}'")));
+            _logger.Info("Rotating row due; running {0}", string.Join(", ", due.Select(n => $"Run Group '{HomeScreenCompanionTask.EntryLabel(n)}'")));
             foreach (var name in due)
                 _ = Task.Run(() => task.RunSingleEntryAsync(name, CancellationToken.None));
         }

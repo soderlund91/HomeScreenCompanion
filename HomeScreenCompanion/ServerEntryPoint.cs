@@ -32,12 +32,15 @@ namespace HomeScreenCompanion
         private readonly IUserDataManager _userDataManager;
         private readonly IUserManager _userManager;
         private NewLibraryWatcher? _libraryWatcher;
+        private Timer? _firstScheduleCheck;
 
         private readonly object _strmLock = new object();
         // Keyed by InternalId, not Id: Emby derives the Guid from the path, so a top-list entry that
         // is deleted and re-created at the same path (list rebuilt / re-created under the same name)
         // keeps its Guid but gets a new InternalId — and must be linked again.
         private readonly HashSet<long> _processedStrmIds = new HashSet<long>();
+        private readonly Dictionary<long, (int Count, DateTime Last)> _strmRepairs = new Dictionary<long, (int, DateTime)>();
+        private readonly HashSet<long> _strmInFlight = new HashSet<long>();
         private readonly HashSet<long> _showCopiesInFlight = new HashSet<long>();
 
         public ServerEntryPoint(ILibraryManager libraryManager, ILogManager logManager, IJsonSerializer jsonSerializer, IProviderManager providerManager, IFileSystem fileSystem, ICollectionManager collectionManager, IItemRepository itemRepository, IMediaSourceManager mediaSourceManager, ITaskManager taskManager, IUserDataManager userDataManager, IUserManager userManager, MediaBrowser.Controller.Session.ISessionManager sessionManager,
@@ -77,6 +80,7 @@ namespace HomeScreenCompanion
             RankedCopyGuard.Initialize(_libraryManager, _collectionManager, _logger);
             RealTimeTagger.Initialize(_libraryManager, _logger);
             ShowTopList.Initialize(_itemRepository, _mediaSourceManager);
+            FilmFileInfo.Initialize(_libraryManager, _mediaSourceManager, _jsonSerializer);
             ShowCopyStatus.Initialize(_libraryManager, _userManager, _userDataManager, _itemRepository, _jsonSerializer, _logger);
 
             // Last run logs survive a restart (shown in the log modal and "Last run").
@@ -86,6 +90,7 @@ namespace HomeScreenCompanion
             HomeSectionSyncTask.RestoreLog();
             TopListSyncTask.RestoreLog();
 
+            TopListCopies.Released += OnTopListFolderReleased;
             _libraryManager.ItemAdded += OnItemChanged;
             _libraryManager.ItemAdded += OnItemAdded;
             _libraryManager.ItemUpdated += OnItemChanged;
@@ -97,6 +102,7 @@ namespace HomeScreenCompanion
             // A library created in Emby later runs the Top-list section sync by itself.
             _libraryWatcher = new NewLibraryWatcher(_libraryManager, _taskManager, _jsonSerializer, _logger, Plugin.Instance.DataFolderPath);
             _libraryWatcher.Start();
+            _firstScheduleCheck = ScheduleSwitchTask.StartFirstCheck(_taskManager);
 
             // "Keep the list in a file" (Missing tab): written again when the library changes.
             MissingTitlesExport.Initialize(_libraryManager, _jsonSerializer);
@@ -279,10 +285,14 @@ namespace HomeScreenCompanion
 
         // Brings a freshly indexed top-list .strm item in line with its film (TopListCopies.Prepare:
         // text, media info, cast, merged as an alternate version; a probe only when the film has
-        // no media info). Runs at most once per item per server session, on the first event where
-        // its IMDb id is resolved, one item at a time and paced by gentle mode. Copies in a folder
-        // a sync is working on are left to that sync.
-        private void ProcessTopListStrmItem(BaseItem item)
+        // no media info). Runs once per item per server session, on the first event where its IMDb
+        // id is resolved (a copy a sync has ranked needs no id: its .strm names the film), one item at
+        // a time and paced by gentle mode, and again when a later save took away the copy's rank, its
+        // cast or its link to the film (a probe, Emby's or another plugin's, saves the copy as it was
+        // before HSC filled it in, sometimes minutes later): at most five times in a row (counted from
+        // zero again after six hours). Copies in a folder a sync is working on are left to that sync and
+        // looked at when it is done (afterSync): it has prepared them, only what is lost since is put back.
+        private void ProcessTopListStrmItem(BaseItem item, bool afterSync = false)
         {
             try
             {
@@ -290,16 +300,41 @@ namespace HomeScreenCompanion
                 if (TopListCopies.IsBusy(item.Path)) return;
 
                 var imdb = item.GetProviderId("Imdb");
-                if (string.IsNullOrEmpty(imdb)) return; // metadata not resolved yet — a later ItemUpdated will carry it
+                // Metadata not resolved yet — a later ItemUpdated will carry it. A film without an IMDb id: only
+                // a copy a sync has given its rank.
+                if (string.IsNullOrEmpty(imdb) && TopListCopies.RankOf(item.Path) == null) return;
 
-                // Dry run: not linked, and not marked as done, so a later event links it once it is
+                // Dry run: left as it is, and not marked as done, so a later event links it once it is
                 // switched off (the merge task does it too).
-                if (DryRun.On) { _logger.Debug("[TopList] [Dry run] '" + item.Name + "' would be linked to its film and probed"); return; }
+                if (DryRun.On) { _logger.Debug("[TopList] [Dry run] '" + item.Name + "' would be brought in line with its film"); return; }
 
-                // Process each .strm item once (guards against re-entrancy from our own MergeItems/probe events).
+                // Process each .strm item once, and again when it has lost something. The events of
+                // our own writes while it is being processed are skipped (_strmInFlight).
+                var internalId = item.InternalId;
+                bool again;
                 lock (_strmLock)
                 {
-                    if (!_processedStrmIds.Add(item.InternalId)) return;
+                    if (_strmInFlight.Contains(internalId)) return;
+                    if (afterSync) _processedStrmIds.Add(internalId);
+                    again = _processedStrmIds.Contains(internalId);
+                    if (again && _strmRepairs.TryGetValue(internalId, out var done) && done.Count >= 5
+                        && DateTime.UtcNow - done.Last < TimeSpan.FromHours(6)) return;
+                }
+                if (again)
+                {
+                    var rank = TopListCopies.RankOf(item.Path);
+                    if ((rank == null || string.Equals(item.SortName, rank, StringComparison.Ordinal))
+                        && TopListCopies.IsLinked(item) == TopListCopies.Merge
+                        && !TopListCopies.LostCast(item, _libraryManager)) return;
+                }
+                lock (_strmLock)
+                {
+                    if (!_strmInFlight.Add(internalId)) return;
+                    if (!_processedStrmIds.Add(internalId))
+                    {
+                        _strmRepairs.TryGetValue(internalId, out var repairs);
+                        _strmRepairs[internalId] = (DateTime.UtcNow - repairs.Last < TimeSpan.FromHours(6) ? repairs.Count + 1 : 1, DateTime.UtcNow);
+                    }
                 }
 
                 var itemId   = item.Id;
@@ -314,7 +349,7 @@ namespace HomeScreenCompanion
                     await TopListCopies.Gate.WaitAsync().ConfigureAwait(false);
                     try
                     {
-                        var current = _libraryManager.GetItemById(itemId);
+                        var current = _libraryManager.GetItemById(internalId);
                         if (current == null) return;
                         if (TopListCopies.IsBusy(current.Path))
                         {
@@ -328,7 +363,7 @@ namespace HomeScreenCompanion
                         // when versions are separate items; the first is the merge target.
                         // Runs once per indexed .strm, so query by IMDb id rather than loading
                         // every movie; the Where() below keeps the result exact regardless.
-                        var originals = _libraryManager.GetItemList(new InternalItemsQuery
+                        var originals = string.IsNullOrEmpty(imdb) ? new List<BaseItem>() : _libraryManager.GetItemList(new InternalItemsQuery
                         {
                             IncludeItemTypes = new[] { "Movie" },
                             Recursive = true,
@@ -349,7 +384,7 @@ namespace HomeScreenCompanion
                         if (film != null)
                         {
                             writes = TopListCopies.Prepare(current, film, BestCopy.Enabled ? film : primary ?? film, null, false,
-                                _libraryManager, _providerManager, _fileSystem, m => _logger.Warn("[TopList] " + m), null, CancellationToken.None);
+                                _libraryManager, _providerManager, _fileSystem, m => _logger.Warn("[TopList] " + m), null, CancellationToken.None, probe: !again);
 
                             // Optional: same collection memberships as the originals.
                             if (TopListCollectionMirror.Enabled && originals.Count > 0)
@@ -359,7 +394,7 @@ namespace HomeScreenCompanion
                         else if (MergeTopListVersionsTask.QueueStrmProbe(_providerManager, _fileSystem, current)) writes++;
                         if (writes > 0)
                         {
-                            _logger.Info("[TopList] Linked '" + itemName + "' to its film (" + writes + " write" + (writes == 1 ? "" : "s") + ")");
+                            _logger.Info("[TopList] '" + itemName + "' brought in line with its film (" + writes + " write" + (writes == 1 ? "" : "s") + ")");
                             await GentleMode.WroteAsync(CancellationToken.None, writes).ConfigureAwait(false);
                         }
                     }
@@ -367,7 +402,11 @@ namespace HomeScreenCompanion
                     {
                         _logger.Error("[TopList] ProcessTopListStrmItem(bg) error: " + ex.Message);
                     }
-                    finally { TopListCopies.Gate.Release(); }
+                    finally
+                    {
+                        lock (_strmLock) { _strmInFlight.Remove(internalId); }
+                        TopListCopies.Gate.Release();
+                    }
                 });
             }
             catch (Exception ex)
@@ -375,6 +414,20 @@ namespace HomeScreenCompanion
                 _logger.Error("[TopList] ProcessTopListStrmItem error: " + ex.Message);
             }
         }
+
+        // A sync has let go of a list's folder (off its thread: the check reads each copy).
+        private void OnTopListFolderReleased(string[] paths) => Task.Run(() =>
+        {
+            foreach (var path in paths)
+            {
+                try
+                {
+                    var item = _libraryManager.FindByPath(path, false);
+                    if (item != null) ProcessTopListStrmItem(item, afterSync: true);
+                }
+                catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+            }
+        });
 
         // Runs off the event thread (events fire synchronously during a library scan). Our own
         // UpdateItem raises ItemUpdated again; the in-flight set and Refresh's "nothing to do"
@@ -408,6 +461,7 @@ namespace HomeScreenCompanion
 
         public void Dispose()
         {
+            TopListCopies.Released -= OnTopListFolderReleased;
             _libraryManager.ItemAdded -= OnItemChanged;
             _libraryManager.ItemAdded -= OnItemAdded;
             _libraryManager.ItemUpdated -= OnItemChanged;
@@ -416,6 +470,7 @@ namespace HomeScreenCompanion
             _collectionManager.ItemsRemovedFromCollection -= OnItemsRemovedFromCollection;
             _userDataManager.UserDataSaved -= OnUserDataSaved;
             _libraryWatcher?.Dispose();
+            _firstScheduleCheck?.Dispose();
             MissingTitlesExport.Dispose();
             PluginLog.Flush();
         }
