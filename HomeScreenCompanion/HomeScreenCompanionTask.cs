@@ -6031,12 +6031,30 @@ namespace HomeScreenCompanion
             => !string.Equals((config?.InactiveRowTitle ?? "").Trim(), "Keep", StringComparison.OrdinalIgnoreCase);
 
         // The title a group's row is written with: the pre-filled one when empty, with InactivePrefix
-        // for a tag row outside its schedule (as the sync sets it, see MarksInactive).
-        internal static void ApplyRowTitle(Dictionary<string, string> settings, TagConfig tc, IJsonSerializer json, PluginConfiguration? config)
+        // for a tag row outside its schedule (as the sync sets it, see MarksInactive). Not while titles
+        // still have the tag: a Save that moves a source out of its schedule only writes the row, the next
+        // run (Schedule Switch, within 15 minutes) takes the tags off and then marks it. "[INACTIVE]" never
+        // shows with titles (owner 2026-11-14, this way in closed 2026-12-28).
+        internal static void ApplyRowTitle(Dictionary<string, string> settings, TagConfig tc, IJsonSerializer json, PluginConfiguration? config, ILibraryManager libraryManager)
         {
             FillDefaultCustomName(settings, tc);
-            if (MarksInactive(config) && tc.Active && !IsScheduleActive(tc.ActiveIntervals, RunGate.ScheduleNow) && IsTagRow(tc, json))
+            if (MarksInactive(config) && tc.Active && !IsScheduleActive(tc.ActiveIntervals, RunGate.ScheduleNow) && IsTagRow(tc, json)
+                && !TagHasTitles(libraryManager, json, tc.Tag))
                 MarkInactive(settings);
+        }
+
+        // Whether anything in the library has the tag, except the collection that keeps it alive (TagAnchor).
+        private static bool TagHasTitles(ILibraryManager libraryManager, IJsonSerializer json, string? tag)
+        {
+            var tagItem = libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Tag" }, Name = (tag ?? "").Trim(), Recursive = true }).FirstOrDefault();
+            if (tagItem == null) return false;
+            return libraryManager.GetItemList(new InternalItemsQuery
+            {
+                Recursive = true,
+                IncludeItemTypes = new[] { "Movie", "Series", "Season", "Episode", "BoxSet" },   // what a run takes the tag off
+                TagIds = new[] { tagItem.InternalId },
+                Limit = 2
+            }).Any(i => !TagAnchor.IsAnchor(i, json));
         }
 
         // A hidden title (HiddenTitle) gets the prefix too: the row is empty and Emby hides it, and in

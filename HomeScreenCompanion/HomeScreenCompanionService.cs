@@ -2239,8 +2239,9 @@ public class HomeScreenCompanionService : IService
                 if (!settingsDict.ContainsKey("SectionType"))
                     settingsDict["SectionType"] = HomeScreenCompanionTask.DefaultSectionType(tc);
                 // An empty title would clear the row's name in Emby, and a tag row outside its
-                // schedule keeps its "[INACTIVE]" title (with Schedule status "Mark").
-                HomeScreenCompanionTask.ApplyRowTitle(settingsDict, tc, _jsonSerializer, config);
+                // schedule keeps its "[INACTIVE]" title (with Schedule status "Mark"); one that still has
+                // its titles gets it from the run that takes them out.
+                HomeScreenCompanionTask.ApplyRowTitle(settingsDict, tc, _jsonSerializer, config, _libraryManager);
                 // Playlist rows keep each user's own playlist (ParentId is left as it is).
                 HomeScreenCompanionTask.NormalizePlaylistSectionSettings(settingsDict);
 
