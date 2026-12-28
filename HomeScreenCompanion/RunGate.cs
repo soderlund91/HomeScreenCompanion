@@ -47,6 +47,9 @@ namespace HomeScreenCompanion
             Interlocked.Exchange(ref _startTicks, DateTime.Now.Ticks);
             GentleMode.Begin();
             BestCopy.Begin();
+            TopListCopies.RunStarted();
+            TopListVersionName.RunStarted();
+            TitleRefs.ForgetPickedVersions();
         }
 
         /// <summary>Waits (asynchronously) until no other run holds the gate. Dispose the result to release it.</summary>

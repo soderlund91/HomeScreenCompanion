@@ -152,6 +152,30 @@
         .hsc-ai-conn { border: 1px solid var(--hsc-hairline); border-radius: 8px; padding: 4px 14px 14px; margin-bottom: 10px; }
         .hsc-ai-conn .inputContainer { margin-top: 12px; margin-bottom: 0; }
         .hsc-ai-conn-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+        /* Settings > User groups: one card per group, its users in columns. */
+        .hsc-user-group { border: 1px solid var(--hsc-hairline); border-radius: 8px; padding: 4px 14px 14px; margin-bottom: 10px; }
+        .hsc-user-group .inputContainer { margin-top: 12px; margin-bottom: 0; }
+        .hsc-ug-users { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 16px; margin-top: 10px; }
+        .hsc-ug-users .checkboxContainer { margin: 2px 0; }
+        .hsc-ug-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+        .hsc-ug-count { font-size: 0.85em; color: var(--theme-text-secondary); }
+        /* "Add group:" in the user lists: a group whose users are all ticked is marked. */
+        .hsc-user-group-links { flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+        .hsc-user-group-links .hsc-user-group-link { color: var(--hsc-primary-text); white-space: nowrap; }
+        .hsc-user-group-links .hsc-user-group-link.on { font-weight: 700; }
+        .hsc-user-group-links .hsc-user-group-link .md-icon { font-size: 1.05em; vertical-align: -2px; margin-right: 2px; }
+        .hsc-user-group-links .hsc-user-group-link.empty { opacity: 0.45; cursor: default; }
+        /* Position > Row: whose home screen the row list comes from (a small inline picker). */
+        .hsc-pos-ref { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0 0 6px; font-size: 0.85em; }
+        .hsc-pos-ref > span:first-child { opacity: 0.7; }
+        .hsc-pos-ref-user {
+            background: transparent; border: 0; border-bottom: 1px dashed currentColor; border-radius: 0; padding: 0 2px; max-width: 100%;
+            color: var(--hsc-primary-text); font: inherit; font-weight: 600; cursor: pointer;
+        }
+        .hsc-pos-ref-user:focus-visible { outline: 2px solid var(--hsc-focus); outline-offset: 2px; }
+        .hsc-pos-ref-user option { background: var(--plugin-popup-bg); color: var(--plugin-popup-color); font-weight: 400; }
+        .hsc-pos-ref-note { opacity: 0.7; }
+        .hsc-pos-ref-note.warn { opacity: 1; color: var(--hsc-warning-text); }
         /* Collapsible rows (sources, top-lists): surface-1 + hairline, no coloured border, no shadow */
         .tag-row {
             position: relative;
@@ -942,6 +966,13 @@
             border: 1px solid var(--plugin-popup-border, var(--hsc-hairline));
         }
         /* Callouts (DESIGN.md): semantic colour at 8% with a 30% border, text stays ink */
+        /* Version name for top-list movies: the variables to click in, and what the name becomes */
+        .hsc-var-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .hsc-var-chip { cursor: pointer; border: 1px solid var(--hsc-hairline); background: transparent; color: inherit; border-radius: 9999px; padding: 4px 12px; font-family: inherit; font-size: 0.85em; }
+        .hsc-var-chip:hover { background: var(--hsc-tint-2); }
+        .hsc-var-chip:focus-visible { outline: 2px solid var(--hsc-primary); outline-offset: 1px; }
+        .hsc-name-preview { margin-top: 8px; padding: 8px 12px; border: 1px solid var(--hsc-hairline); border-radius: 6px; background: var(--hsc-tint-1); font-size: 0.88em; line-height: 1.6; overflow-wrap: anywhere; }
+        .hsc-name-preview span { opacity: 0.7; }
         .hsc-callout { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: 6px; font-size: 0.88em; line-height: 1.5; border: 1px solid var(--hsc-hairline); background: var(--hsc-tint-1); }
         .hsc-callout > .md-icon { font-size: 1.15em; flex-shrink: 0; margin-top: 1px; }
         .hsc-callout.warning { background: rgba(230,193,90,0.08); border-color: rgba(230,193,90,0.3); }
@@ -2164,6 +2195,19 @@
 
                 <div class="advanced-section settings-panel" style="margin-bottom: 15px;">
                     <div class="advanced-header settings-panel-toggle">
+                        <i class="md-icon hsc-panel-icon">groups</i>
+                        <span class="hsc-title">User groups</span>
+                        <i class="md-icon settings-panel-chevron" style="margin-left: auto; transition: transform 0.2s;">expand_more</i>
+                    </div>
+                    <div class="advanced-body settings-panel-body" style="display:none;">
+                        <div class="fieldDescription" style="margin-top: 4px; margin-bottom: 10px;">Users you often pick together, such as Family or Kids. Every list where you pick users gets a row <em>Add group</em>: click a group to tick its users, and click it again to untick them (users who are also in another ticked group stay). A group is only a shortcut: changing it later does not change who is picked anywhere.</div>
+                        <div id="userGroupList"></div>
+                        <button type="button" is="emby-button" id="btnAddUserGroup" class="raised btn-neutral"><i class="md-icon" style="margin-right:5px;">add</i><span>New group</span></button>
+                    </div>
+                </div>
+
+                <div class="advanced-section settings-panel" style="margin-bottom: 15px;">
+                    <div class="advanced-header settings-panel-toggle">
                         <i class="md-icon hsc-panel-icon">settings</i>
                         <span class="hsc-title">Settings</span>
                         <i class="md-icon settings-panel-chevron" style="margin-left: auto; transition: transform 0.2s;">expand_more</i>
@@ -2193,6 +2237,23 @@
                                 <span>Real-time tagging</span>
                             </label>
                             <div class="fieldDescription">When Emby adds or updates a movie or show that is on one of your External or AI lists, it gets the tag right away instead of at the next sync. Turn it off if your library is very large and scanned often: titles then get their tags at the next sync.</div>
+                        </div>
+
+                        <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Home screen</div>
+
+                        <div class="inputContainer">
+                            <label class="selectLabel" for="selInactiveRowTitle">Schedule status</label>
+                            <select is="emby-select" id="selInactiveRowTitle">
+                                <option value="Mark">Mark with [INACTIVE]</option>
+                                <option value="Keep">Keep title</option>
+                            </select>
+                            <div class="fieldDescription">The title of a home row that shows a source's tag, while the source is outside its schedule. The row is empty then, so Emby does not show it.
+                                <ul style="margin: 6px 0 0; padding-left: 1.2em;">
+                                    <li><strong>Mark with [INACTIVE]:</strong> the title starts with [INACTIVE], so you can see in Emby's home screen settings which rows are waiting for their schedule.</li>
+                                    <li><strong>Keep title:</strong> the title stays the same all year. Choose this if an Emby app (such as Apple TV) still shows [INACTIVE] after the row is back, until the app is restarted.</li>
+                                </ul>
+                                Applies at the next sync. Collection and playlist rows are removed outside the schedule either way.
+                            </div>
                         </div>
 
                         <div class="hsc-eyebrow" style="margin-top: 24px; margin-bottom: 8px;">Syncs</div>
@@ -2298,18 +2359,50 @@
                             <div class="fieldDescription">Puts top-list movies in the same collections as the original movie.</div>
                         </div>
 
-                        <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check-on" style="margin-top: 15px;">
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
+                            <label>
+                                <input is="emby-checkbox" type="checkbox" id="chkMergeTopListMovies" checked />
+                                <span>Merge top-list movies</span>
+                            </label>
+                            <div class="fieldDescription">On by default. Links each movie in a top-list to the same movie in your library as an extra version. What it is called in Emby's version list is set below. Off: the version list shows only your own files. Your own versions of a movie stay merged. Applies, both ways, at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
+                            <div class="hsc-callout warning" data-show-unless="chkMergeTopListMovies" style="margin-top:8px; display:none;">
+                                <i class="md-icon">warning</i>
+                                <span>A movie in a top-list then shows more than once: under Favorites, on genre pages and in views of all movies, once for each top-list it is on as well as the original. With <em>Show collections on top-list items</em> on, also in collections, and with <em>Hide HSC libraries</em> off, also in Continue Watching. Search does not show them. Watched status and resume points are still shared, except for movies without a TMDb, IMDb or TVDb id.</span>
+                            </div>
+                        </div>
+
+                        <div class="inputContainer" style="margin-top: 15px;">
+                            <label class="selectLabel" for="txtTopListVersionName">Version name for top-list movies</label>
+                            <input is="emby-input" type="text" id="txtTopListVersionName" placeholder="{title} ({year})" maxlength="200" autocomplete="off" spellcheck="false" />
+                            <div class="hsc-var-chips" id="topListVersionVars">
+                                <button type="button" class="hsc-var-chip" data-var="{title}" title="The movie's title: Top Gun">{title}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{year}" title="The year: 1986">{year}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{quality}" title="The resolution: 8K, 4K, 1440p, 1080p, 720p or SD">{quality}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{hdr}" title="Dolby Vision, HDR10+, HDR10 or HLG, nothing for other files">{hdr}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{video}" title="The video format: HEVC, H264, AV1">{video}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{audio}" title="The best audio track: Atmos, TrueHD, DTS-HD MA, AC3">{audio}</button>
+                                <button type="button" class="hsc-var-chip" data-var="{list}" title="The top-list's home row title: Top 10 Movies">{list}</button>
+                            </div>
+                            <div class="hsc-name-preview" id="topListVersionPreview" aria-live="polite" style="display:none;"></div>
+                            <div class="fieldDescription">What a movie from a top-list is called in Emby's version list. Empty = the title and year. With <em>{quality} - top-list</em> you can tell it from your own files. Click a variable to add it, and write anything around it. When a movie has no value for a variable, the dash or brackets around it are left out too. A change applies at the next full sync, or when you click <em>Run Group</em> on the top-list, and makes the copies again once. Shows and ranked collections are not affected.</div>
+                            <div class="hsc-callout warning" id="topListVersionWarning" style="margin-top:8px; display:none;">
+                                <i class="md-icon">warning</i>
+                                <span></span>
+                            </div>
+                        </div>
+
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
                             <label>
                                 <input is="emby-checkbox" type="checkbox" id="chkTopListOmitGenresAndStudios" checked />
-                                <span>Keep top-list shows out of More Like This<span class="hsc-adv-badge">Advanced</span></span>
+                                <span>Keep top-list shows out of More Like This</span>
                             </label>
                             <div class="fieldDescription">On by default. Leaves genres and studios off the shows in a show top-list, so they don't show up as extra shows with numbered posters under "More Like This" and on genre pages. Their details page then shows no genres or studio. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
                         </div>
 
-                        <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check-on" style="margin-top: 15px;">
+                        <div class="checkboxContainer checkboxContainer-withDescription" style="margin-top: 15px;">
                             <label>
                                 <input is="emby-checkbox" type="checkbox" id="chkTopListShowsOutOfFavorites" checked />
-                                <span>Keep top-list shows out of Favorites<span class="hsc-adv-badge">Advanced</span></span>
+                                <span>Keep top-list shows out of Favorites</span>
                             </label>
                             <div class="fieldDescription">On by default. Gives the shows in a show top-list their own watched status, which the plugin keeps the same as the original show's, both ways. Without it, a favorite show or episode shows up under Favorites once for each top-list it is on. A favorite or rating set on a top-list show is moved to the original, so it shows up once under Favorites. Movie top-lists are not affected. Applies at the next full sync, or when you click <em>Run Group</em> on the top-list.</div>
                         </div>
@@ -2489,7 +2582,7 @@
                     <div class="run-speed-dial-menu" id="runSyncMenu">
                         <!-- Other: the runs that also start by themselves; opens above the button. -->
                         <div class="run-dial-sub" id="runDialOther">
-                            <button type="button" class="run-dial-item" id="btnDialMergeVersions" data-tip="Links each top-list movie to the same movie in your library as an extra version, so it does not show up twice. Run it after a library scan has picked up new top-list entries.">
+                            <button type="button" class="run-dial-item" id="btnDialMergeVersions" data-tip="Links each top-list movie to the same movie in your library as an extra version, so it does not show up twice. Run it after a library scan has picked up new top-list entries. With Merge top-list movies off in the settings, it unlinks them instead.">
                                 <i class="md-icon">call_merge</i><span>Merge top-list versions</span>
                             </button>
                             <button type="button" class="run-dial-item" id="btnDialTopListRows" data-tip="Makes each top-list home row show only titles from its own library, and keeps top-list libraries out of the other home rows. Runs by itself when a new library is created in Emby.">
@@ -2651,7 +2744,7 @@
                         <li>The plugin finds those titles in your library and keeps them up to date as a <strong>tag</strong>, an Emby <strong>collection</strong> and/or a <strong>playlist</strong> per user.</li>
                         <li>Any of them can be a <strong>home screen row</strong> for the users you choose, like "Trending Now" or "Christmas Movies", shown all year or only on the dates you set.</li>
                         <li><strong>Top-lists</strong> show a list as a ranked row with numbered posters, like Netflix's Top 10.</li>
-                        <li>Everything is refreshed on every sync: the daily scheduled task, or <strong>Run</strong> at the top of the page.</li>
+                        <li>Everything is refreshed on every sync: by itself every day, or when you click <strong>Run</strong> at the bottom right of the page.</li>
                     </ul>
                 </div>
 
@@ -2690,7 +2783,7 @@
                         <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-3').scrollIntoView({behavior:'smooth'});return false;">Source Settings</a></li>
                         <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-4').scrollIntoView({behavior:'smooth'});return false;">Tags &amp; Collections</a></li>
                         <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-5').scrollIntoView({behavior:'smooth'});return false;">Scheduling</a></li>
-                        <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-6').scrollIntoView({behavior:'smooth'});return false;">MediaInfo Filters</a></li>
+                        <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-6').scrollIntoView({behavior:'smooth'});return false;">Smart Playlist Filters</a></li>
                         <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-7').scrollIntoView({behavior:'smooth'});return false;">Home Screen</a></li>
                         <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-7b').scrollIntoView({behavior:'smooth'});return false;">Top-List</a></li>
                         <li><a href="javascript:void(0)" class="help-nav-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-8').scrollIntoView({behavior:'smooth'});return false;">Settings &amp; Utilities</a></li>
@@ -2713,11 +2806,11 @@
                 <div class="step-text" style="margin-bottom:12px;font-size:0.92em;">A <strong>source</strong> is where the plugin gets its list of movies or shows. Each source is linked to a <strong>tag</strong> — once the plugin has fetched the list, it marks matching titles in your Emby library with that tag. Choose the source type that suits how you want to build your list:</div>
                 <div class="src-cards">
                     <div class="src-card">
-                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">public</i> External</div>
+                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">public</i> External List</div>
                         Paste a list URL from <strong>Trakt</strong>, <strong>MDBList</strong> or <strong>TMDb</strong>; the plugin downloads the list and tags every matching title it finds in your library. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-external').scrollIntoView({behavior:'smooth'});return false;">More about External below</a>.
                     </div>
                     <div class="src-card">
-                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">video_library</i> Local</div>
+                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">video_library</i> Local Collection / Local Playlist</div>
                         Use an existing <strong>playlist</strong> or <strong>collection</strong> already in Emby as the source; every movie and show in it gets the configured tag. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-local').scrollIntoView({behavior:'smooth'});return false;">More about Local below</a>.
                     </div>
                     <div class="src-card">
@@ -2725,15 +2818,15 @@
                         Pick <strong>movies and shows</strong> by hand, right inside the plugin, in the order you want. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-manual').scrollIntoView({behavior:'smooth'});return false;">More about Manual List below</a>.
                     </div>
                     <div class="src-card">
-                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">tune</i> MediaInfo (Smart Playlist)</div>
-                        Build a list from the properties of your own files, e.g. "all 4K HDR movies" — including <strong>Popular on this server</strong>: most-watched titles by number of viewers. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-mediainfo').scrollIntoView({behavior:'smooth'});return false;">More about MediaInfo below</a>.
+                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">tune</i> Smart Playlist</div>
+                        Build a list from the properties of your own files, e.g. "all 4K HDR movies" — including <strong>Popular on this server</strong>: most-watched titles by number of viewers. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-mediainfo').scrollIntoView({behavior:'smooth'});return false;">More about Smart Playlist below</a>.
                     </div>
                     <div class="src-card">
-                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">auto_awesome</i> AI created lists</div>
+                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">auto_awesome</i> AI created list</div>
                         Describe what you want in plain language — for example <em>"Best sci-fi films from the 90s"</em> — and let <strong>Anthropic Claude</strong>, <strong>Google Gemini</strong>, <strong>OpenAI (ChatGPT)</strong>, any <strong>OpenAI-compatible</strong> service or a local <strong>Ollama</strong> model write the list. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-ai').scrollIntoView({behavior:'smooth'});return false;">More about AI lists below</a>.
                     </div>
                     <div class="src-card">
-                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">recommend</i> Personal: Your Next Watch</div>
+                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">recommend</i> Your Next Watch</div>
                         Personal recommendations, worked out on your server (no AI, no internet): every ticked user gets their own playlist of unwatched titles most like what they have been watching, refreshed on every sync. See <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-2b').scrollIntoView({behavior:'smooth'});return false;"><em>Your Next Watch</em> below</a> for how it picks and how to set it up.
                     </div>
                     <div class="src-card">
@@ -2765,11 +2858,11 @@
                             <li><strong>Max (0=All)</strong> — each URL has its own limit. It counts titles <strong>found in your library</strong> (not blacklisted and passing the source's filters), from the top of the list: <em>Max 10</em> on a top-100 list gives the 10 highest-ranked titles you have, even if titles 1–3 are missing. With 0 (or a Max above it) a list is read up to its provider's limit in Settings → External list settings: the whole list for Trakt and MDBList, 1,000 entries for TMDb and JSON lists, unless you change it there (0 means the whole list).</li>
                             <li><strong>Matching</strong> — titles are matched by their <strong>IMDb id</strong>, so your library items need IMDb ids (Emby's metadata usually adds them). A title on the list without an IMDb id is skipped. TMDb entries are looked up to find their IMDb id.</li>
                             <li><strong>Trakt</strong> — needs a <strong>Trakt Client ID</strong> in the Settings tab. Public user lists work, and so do Trakt's own lists that its API offers, such as <code>trakt.tv/movies/trending</code> or <code>/shows/popular</code>.</li>
-                            <li><strong>MDBList</strong> — public lists work without a key; private lists need the <strong>MDBList API Key</strong>. MDBList's official lists (<code>/lists/official/…</code>) are always read without the key.</li>
+                            <li><strong>MDBList</strong> — public lists work without a key; private lists need the <strong>MDBList API Key</strong>. MDBList's official lists (<code>/lists/official/…</code>) are always read without the key. A link to a <em>search</em> (<code>mdblist.com/movies/?preset=…</code>) is not a list and cannot be read: save the search as a dynamic list on MDBList with <em>Create List</em>, and use that list's address.</li>
                             <li><strong>TMDb</strong>: <em>your own lists</em> — paste the URL of any public or private list you made on themoviedb.org; <em>API endpoints</em> — paste a direct TMDb API URL (e.g. popular movies, top-rated, now-playing, or a specific collection); or <em>a page from the website</em> — Popular, Top Rated, In Theatres, Coming Soon, the TV pages, a keyword, genre, company or network page, a preset such as Hidden Gems, or a link with filters such as <code>themoviedb.org/movie?with_keywords=…</code>: you get the titles the page shows in a browser, in the same order, with every filter in the link (language included). Pages that depend on the country use <em>Country for website pages</em> under TMDb in Settings. All of them need a <strong>TMDb API Read Access Token</strong> in the Settings tab. TMDb itself gives no more than 500 pages of a list today (10,000 titles): with TMDb's <em>Max entries per list</em> in Settings set higher or to 0, the run log says when a list is cut there.</li>
                             <li><strong>JSON list</strong> — any other http(s) URL that returns JSON, such as a site's JSON export of a list. The JSON is a list, or an object with the list in <code>items</code>, <code>results</code>, <code>movies</code>, <code>shows</code> or <code>data</code>. Each entry needs an IMDb id (<code>imdb_id</code>, <code>imdb</code> or <code>imdbId</code>) or a TMDb id (<code>tmdb_id</code>, <code>tmdb</code>, <code>tmdbId</code> or <code>id</code>); <code>title</code>, <code>year</code> and <code>type</code> are read when there. No key is needed. Entries with a TMDb id only are looked up with the <strong>TMDb API Read Access Token</strong>. TMDb numbers movies and shows apart, so for an entry without a type the plugin takes the movie or the show whose title and year match the list; when that cannot be told, the entry is left out and the run log says so. Give such entries a <code>type</code> (<code>movie</code> or <code>show</code>) to be sure.</li>
                             <li><strong>Test</strong> next to a URL checks that the list can be read and shows the whole list, whatever its Max is; <em>Preview</em> shows which titles on the list are in your library and which are not. Titles that are not in your library get their poster, year and type from TMDb (with the TMDb token in Settings) or else from Emby's own metadata search.</li>
-                            <li>If a site cannot be reached, the run log says why. Turn on <em>Preserve tags and collections on empty result</em> (Settings) to keep the old titles when a list comes back empty.</li>
+                            <li>If a site cannot be reached, the run log says why. <em>Preserve tags and collections on empty result</em> (Settings, on by default) keeps the old titles when a list comes back empty.</li>
                         </ul></div>
                 </div>
                 <div id="help-more-local" class="help-feature-row">
@@ -2790,6 +2883,7 @@
                     <div><strong>Manual List</strong> — your own list, picked and ordered by hand.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li>Type in <em>Add a movie or show</em> to search your library and click a title to add it. <strong>▲ ▼</strong> move it, <strong>✕</strong> removes it.</li>
+                            <li>A film whose versions Emby has merged (4K, 1080p …) shows once in the search, and all its versions get the tag. A film that shows more than once is not merged: its library and resolution are shown next to it, so you can pick the one you want. The same goes for <em>Pinned titles</em>.</li>
                             <li>The order is kept: a top-list made from the tag and a playlist follow it. An Emby collection still shows Emby's own sort order (see <em>Keep the list order</em> under Tags &amp; Collections).</li>
                             <li>When Emby makes a title a new item (a replaced file or a moved folder), the next sync finds it again by its IMDb, TMDb or TVDb id. Titles that are nowhere in the library any more are skipped and stay in the list as <em>Not found</em>. Copy/paste matches the titles on another server by IMDb/TMDb/TVDb id.</li>
                             <li><em>Preview</em> lists the titles that would get the tag, in your order.</li>
@@ -2812,7 +2906,7 @@
                     <i class="md-icon help-feat-icon">shuffle</i>
                     <div><strong>Pinned titles and Random pick</strong> — in the <em>Title selection</em> panel at the bottom of the Source tab, on every source type that tags titles (not <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em> or <em>Your Next Watch</em>).
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li><em>Pinned titles</em> (Advanced): search and add any movie or show in your library. They always get the source's tag, collection and playlist, even when the source itself does not have them. The source's filters and blacklist do not take them out.</li>
+                            <li><em>Pinned titles</em> (Advanced): search and add any movie or show in your library. They always get the source's tag, collection and playlist, even when the source itself does not have them. The source's filters and blacklist do not take them out. A film's merged versions are one title in the search and all get the tag.</li>
                             <li>A pinned title stays pinned when Emby makes it a new item (a replaced file or a moved folder): the next sync finds it again by its IMDb, TMDb or TVDb id, always the library's own item, never one of HSC's copies. A title that is nowhere in the library stays in the list as <em>Not found</em>.</li>
                             <li>Pinned titles come first where the source's order is used: the playlist, a top-list made from the source and a collection with <em>Keep the list order</em>. A home row and other collections keep the sort order set in Emby; the pinned titles are always in them, but not moved to the front. Their sort titles are never changed.</li>
                             <li><em>Max items</em> is the total, pinned titles included. With 1 pinned title and Max 8, the source adds 7 of its own titles.</li>
@@ -2829,17 +2923,17 @@
                 </div>
                 <div id="help-more-mediainfo" class="help-feature-row">
                     <i class="md-icon help-feat-icon">tune</i>
-                    <div><strong>MediaInfo (Smart Playlist)</strong> — build a list from the properties of your own files, for example "all 4K HDR movies" or "Action films I haven't watched yet". It follows your library: titles that start or stop matching are added or removed on the next sync.
+                    <div><strong>Smart Playlist</strong> — build a list from the properties of your own files, for example "all 4K HDR movies" or "Action films I haven't watched yet". It follows your library: titles that start or stop matching are added or removed on the next sync.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li>Filter by video quality, audio format, genre, actors, ratings, watch status and more — see <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-6').scrollIntoView({behavior:'smooth'});return false;">MediaInfo Filters</a>, including <em>Popular on this server</em>.</li>
+                            <li>Filter by video quality, audio format, genre, actors, ratings, watch status and more — see <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-6').scrollIntoView({behavior:'smooth'});return false;">Smart Playlist Filters</a>, including <em>Popular on this server</em>.</li>
                             <li><strong>Max items</strong> (0 = all) caps the list. <em>Preview</em> (next to it) lists what matches right now.</li>
-                            <li>A MediaInfo source without any rule is skipped (it would match the whole library) until it has one.</li>
+                            <li>A Smart Playlist without any rule is skipped (it would match the whole library) until it has one.</li>
                             <li>With the rule <em>Media Type: Episode</em> the filters check single episodes; the Tag tab then decides whether the episode, its season or its show gets the tag.</li>
                         </ul></div>
                 </div>
                 <div id="help-more-ai" class="help-feature-row">
                     <i class="md-icon help-feat-icon">auto_awesome</i>
-                    <div><strong>AI created lists</strong> — write what you want, and an AI answers with a list of titles that the plugin then looks for in your library.
+                    <div><strong>AI created list</strong> — write what you want, and an AI answers with a list of titles that the plugin then looks for in your library.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li><strong>AI Provider</strong> — <em>Anthropic Claude</em>, <em>Google Gemini</em>, <em>OpenAI (ChatGPT)</em>, <em>Ollama (Local)</em> or one of your <em>OpenAI-compatible</em> connections (listed by name). Each needs its key (or for Ollama its URL) and model under <em>AI Settings</em> in the Settings tab. Ollama is experimental: local models often know less about new titles and give wrong IMDb ids more often.</li>
                             <li><strong>Prompt</strong> — just say what you want, e.g. <em>"Feel-good comedies from the 80s"</em>. You don't need to ask for a format; the plugin's <em>system prompt</em> (Settings) already tells the AI how to answer.</li>
@@ -2852,14 +2946,14 @@
                 </div>
                 <div id="help-more-filters" class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_list</i>
-                    <div><strong>Filters on any source</strong> — every source type, not just MediaInfo, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as MediaInfo then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. The filters are applied before <em>Max</em>, so the limit counts only titles that pass.</div>
+                    <div><strong>Filters on any source</strong> — every source type, not just Smart Playlist, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as in a Smart Playlist then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. The filters are applied before <em>Max</em>, so the limit counts only titles that pass.</div>
                 </div>
                 <!-- 2b. YOUR NEXT WATCH -->
                 <div id="help-sec-2b" class="help-section">
                     <i class="md-icon help-section-icon">recommend</i>
                     <span>Your Next Watch</span>
                 </div>
-                <div class="step-text" style="margin-bottom:10px; font-size:0.92em;">The <strong>Personal: Your Next Watch</strong> source makes a <strong>private playlist for each user</strong> with the unwatched movies and shows most like what that user has been watching. It is all worked out on your server — no AI, no internet — and refreshed on every sync.</div>
+                <div class="step-text" style="margin-bottom:10px; font-size:0.92em;">The <strong>Your Next Watch</strong> source makes a <strong>private playlist for each user</strong> with the unwatched movies and shows most like what that user has been watching. It is all worked out on your server — no AI, no internet — and refreshed on every sync.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">person</i>
                     <div><strong>One playlist per user</strong> — On the source's <em>Playlist</em> tab keep <em>Create Playlist</em> on (it starts on for this type) and tick the <strong>Target Users</strong> (<em>Select all</em> ticks everyone). Each ticked user gets <strong>their own</strong> playlist with their own picks, best first, named after the <em>Playlist Name</em> (or the Display Name when empty). Untick a user and their playlist is removed on the next sync. Older setups kept the users on the Home Screen tab; they are copied to the Playlist tab automatically, once (after that the Playlist tab's users stay as you set them, also when you clear them all).</div>
@@ -3041,7 +3135,7 @@
                             <li><strong>Show this section</strong> — <em>Always</em>, or only when Emby's <em>TV Display Mode</em> is on (TV apps) or off (phones and browsers), e.g. a bigger row for the living room.</li>
                             <li><strong>Media Type</strong> — what a tag row shows: movies, shows, both, episodes, collections and more. Playlist rows always show the whole playlist.</li>
                             <li><strong>Custom Title</strong> — the row's name on the home screen; empty uses the source's name. <strong>Hide row title</strong> shows the row without a title (tested in Emby's web app).</li>
-                            <li><strong>Position</strong> — where a new row goes: <em>Bottom</em> (default), <em>Top</em> or after a chosen row. A row you later move in Emby's home screen settings keeps its new place.</li>
+                            <li><strong>Position</strong> — where a new row goes: <em>Bottom</em> (default), <em>Top</em>, or <em>Before</em> or <em>After</em> a row you choose. The list shows one user's rows in that user's order; pick whose under it. A row you later move in Emby's home screen settings keeps its new place.</li>
                             <li><strong>View Type</strong> — <em>Cards</em> or Emby's large <em>Spotlight</em> banner. <strong>Image Type</strong> — <em>Auto</em>, <em>Primary</em> (poster) or <em>Thumb</em> (landscape). <strong>Card Size</strong> — see <em>Card size</em> under Home Screen.</li>
                             <li><strong>Sort By</strong> and <strong>Sort Order</strong> — <em>(Default)</em> uses Emby's own order for that kind of row (a playlist row keeps the playlist's order); or sort by rating, date added, name, runtime, release date, year or <em>Random</em> (a new mix on every load).</li>
                             <li><strong>Scroll Direction</strong> — <em>Horizontal</em> (one swipeable line) or <em>Vertical</em> (a grid). <strong>Playstate</strong> — show only <em>Played</em> or <em>Unplayed</em> titles, per user.</li>
@@ -3152,9 +3246,9 @@
                     <i class="md-icon help-feat-icon">event_busy</i>
                     <div><strong>Outside the schedule</strong> — the next sync removes the source's tag, collection and playlists, as when the source is switched off; when the schedule starts again they come back.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li>A home row that shows the source's <strong>tag</strong> stays all year: while the schedule is off it is empty, so Emby does not show it. In Emby's home screen settings its title starts with <strong>[INACTIVE]</strong>, and you can move it there like any row.</li>
+                            <li>A home row that shows the source's <strong>tag</strong> stays all year: while the schedule is off it is empty, so Emby does not show it. In Emby's home screen settings its title starts with <strong>[INACTIVE]</strong>, and you can move it there like any row. With <em>Schedule status: Keep title</em> in Settings the title stays as it is.</li>
                             <li>A <strong>collection or playlist</strong> row is removed and comes back right below the row that was above it.</li>
-                            <li>Each sync puts the row's settings back, also if Emby's own row editor dropped the tag. A new row goes where its <strong>Position</strong> (Home Screen tab) says: at the bottom, at the top or after a chosen row.</li>
+                            <li>Each sync puts the row's settings back, also if Emby's own row editor dropped the tag. A new row goes where its <strong>Position</strong> (Home Screen tab) says: at the bottom, at the top, or before or after a chosen row.</li>
                             <li>The <em>Schedule Switch</em> task checks every 15 minutes and starts a sync as soon as a schedule starts or ends, so you don't have to wait for the nightly run.</li>
                         </ul></div>
                 </div>
@@ -3194,10 +3288,10 @@
                 <!-- 6. MEDIAINFO FILTERS -->
                 <div id="help-sec-6" class="help-section">
                     <i class="md-icon help-section-icon">analytics</i>
-                    <span>MediaInfo Filters</span>
+                    <span>Smart Playlist Filters</span>
                 </div>
                 <div class="step-text" style="margin-bottom:8px;font-size:0.92em;">
-                    MediaInfo lets you build a list based on the properties of your own files — think of it as building a smart search. For example: <em>"all 4K Dolby Vision movies in the Action genre that I haven't watched yet."</em>
+                    A <strong>Smart Playlist</strong> source builds a list from the properties of your own files — think of it as building a smart search. For example: <em>"all 4K Dolby Vision movies in the Action genre that I haven't watched yet."</em>
                 </div>
                 <div class="step-text" style="margin-bottom:12px;font-size:0.92em;">
                     <strong>How rules work:</strong>
@@ -3230,7 +3324,7 @@
                     </div>
                     <div class="mi-help-col">
                         <div class="mi-help-category">Metrics</div>
-                        Community Rating, TMDb Rating, TMDb Votes, Release Year, Runtime (minutes), Date Added (days ago), Date Modified (days ago), File Size (MB) — all support numeric operators
+                        Community Rating, TMDb Rating, TMDb Votes, Release Year, Runtime (minutes), Date Added, Date Modified (days ago or a calendar date), File Size (MB) — all support numeric operators
                     </div>
                     <div class="mi-help-col">
                         <div class="mi-help-category">Activity</div>
@@ -3250,7 +3344,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bookmarks</i>
-                    <div><strong>Premade filters &amp; My saved filters</strong> — Below the filters of a MediaInfo source. <em>Premade filters</em> offers ready-made rule sets (Resolution, Release Year, Recently, Watch Status, Music); picking one replaces the current filters. <em>My saved filters</em> lists filters you saved: pick one to replace the current filters, or type a name under <em>Save current filter as</em> and click <em>Save</em> — it is stored straight away and offered on every MediaInfo source (✕ deletes one). The <em>Clear all filters</em> button (bin icon) empties the filter list.</div>
+                    <div><strong>Premade filters &amp; My saved filters</strong> — Below the filters of a Smart Playlist source. <em>Premade filters</em> offers ready-made rule sets (Resolution, Release Year, Recently, Watch Status, Music); picking one replaces the current filters. <em>My saved filters</em> lists filters you saved: pick one to replace the current filters, or type a name under <em>Save current filter as</em> and click <em>Save</em> — it is stored straight away and offered on every Smart Playlist source (✕ deletes one). The <em>Clear all filters</em> button (bin icon) empties the filter list.</div>
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">visibility</i>
@@ -3262,10 +3356,10 @@
                     <i class="md-icon help-section-icon">home</i>
                     <span>Home Screen</span>
                 </div>
-                <div class="step-text" style="margin-bottom:10px; font-size:0.92em;">The <strong>Home Screen</strong> tab has four independent sub-sections: <strong>Manage</strong> (source-based rows), <strong>Copy &amp; Sync</strong> (copy one user's layout to others), <strong>Row Shuffle</strong> (rows that take turns on their places) and <strong>Home Screen Tweaks</strong> (adjustments to Emby's built-in rows and posters).</div>
+                <div class="step-text" style="margin-bottom:10px; font-size:0.92em;">The <strong>Home Screen</strong> tab has four independent sub-sections: <strong>Manage</strong> (see and sort a user's rows), <strong>Copy &amp; Sync</strong> (copy one user's layout to others), <strong>Row Shuffle</strong> (rows that take turns on their places) and <strong>Home Screen Tweaks</strong> (adjustments to Emby's built-in rows and posters).</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">view_list</i>
-                    <div><strong>Manage</strong> — Creates and keeps custom home screen rows up to date. Each row is tied to one of your sources and is automatically refreshed for the selected users every time sync runs. To set up a row for a source, open that source card and go to its <em>Home Screen</em> tab.</div>
+                    <div><strong>Manage</strong> — Pick a user to see every row on their home screen, also Emby's own. Drag rows to change the order, or remove one with the bin, then click <em>Apply changes</em>. A row a source makes is set up on the source itself, in its <em>Home Screen</em> tab: removed here, it comes back on the next sync as long as the user is ticked there.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">photo_size_select_small</i>
@@ -3273,10 +3367,12 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">copy_all</i>
-                    <div><strong>Copy &amp; Sync</strong> — Copies the complete home screen layout from one user to one or more other users. Handy when you want all profiles to look the same. Every row is copied, in the same order — including source rows, whatever that row's own target users are. Two exceptions: a <strong>top-list row</strong> only goes to that list's own target users (a top-list has its own library, and only its users are given access to it) — add the users to the top-list in the Top-Lists tab to give them the row; and a per-user playlist row (such as <em>Your Next Watch</em>) is copied in the same place but shows each user's own playlist, and users without one from that source don't get the row. A <em>Rotating from existing</em> row only goes to that source's own target users, each with what they may see (with <em>Also add users to the sources and top-lists of copied rows</em>, every target user is put on the source). Old copies pointing at someone else's playlist are re-pointed or removed, and old copies of a top-list row for users who are not its target users are removed. This runs separately from the tag and collection sync.
+                    <div><strong>Copy &amp; Sync</strong> — Copies one user's home screen to other users, so they get the same rows. A <strong>profile</strong> holds one source user and the users to copy to; make several, for example one for the adults and one for the children. A user can get their home screen from one profile only. With <em>What to copy</em> on <em>Everything</em>, every row is copied, in the same order — including source rows, whatever that row's own target users are. Two exceptions: a <strong>top-list row</strong> only goes to that list's own target users (a top-list has its own library, and only its users are given access to it) — add the users to the top-list in the Top-Lists tab to give them the row; and a per-user playlist row (such as <em>Your Next Watch</em>) is copied in the same place but shows each user's own playlist, and users without one from that source don't get the row. A <em>Rotating from existing</em> row only goes to that source's own target users, each with what they may see (with <em>Also add users to the sources and top-lists of copied rows</em>, every target user is put on the source). Old copies pointing at someone else's playlist are re-pointed or removed, and old copies of a top-list row for users who are not its target users are removed. <strong>It is not part of the daily sync:</strong> start it with <strong>Run</strong> → <em>Full sync</em> or <em>Sync home screen</em>, or give the <em>Home Screen Sync</em> task a schedule of its own on Emby's <em>Scheduled Tasks</em> page.
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li>Tick <em>Enable Home Screen sync</em>, pick the <strong>Source User</strong> whose layout is the model, and tick the users to copy to. Set the source user's home screen up in Emby first, then run it.</li>
-                            <li>The target users' own rows are <strong>replaced</strong>, so changes they made themselves are lost on the next run.</li>
+                            <li>Tick <em>Enable Home Screen sync</em>, click <em>Add profile</em>, pick the <strong>Source User</strong> whose layout is the model, and tick the users under <em>Copy to</em>. Set the source user's home screen up in Emby first, then run it.</li>
+                            <li><em>What to copy</em>: <strong>Everything</strong> replaces the users' home screens, so changes they made themselves are lost on the next run. <em>Keep each user's own rows</em> (on by default) leaves the rows of sources and top-lists the user is ticked on, that the source user does not have.</li>
+                            <li><strong>Selected rows only</strong> copies just the rows you tick. Each user's other rows stay, and unticking a row later removes it again.</li>
+                            <li>Untick <em>Sync this profile</em> to pause one profile: its users keep the home screen they have.</li>
                             <li><em>Also copy library order</em> copies the order of the libraries in the sidebar too.</li>
                             <li>When <em>Enable Home Screen sync</em> is off, the copy never runs, not even from <strong>Run</strong>.</li>
                         </ul></div>
@@ -3307,7 +3403,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">tune</i>
-                    <div><strong>Home Screen Tweaks</strong> — <em>Continue Watching</em>: when a new episode arrives for a series you had watched to the end, the series moves to the front of Continue Watching / Next Up. Watched status is never changed. Runs automatically when new episodes are added, plus the scheduled task <em>Continue Watching Bump</em>. <em>Original-language posters</em>: a movie or series made in a language you choose (for example Danish) gets its poster in that language instead of the library's. The poster it replaced is kept and can be restored.</div>
+                    <div><strong>Home Screen Tweaks</strong> — <em>Continue Watching</em>: when a new episode arrives for a series you had watched to the end, the series moves to the front of Continue Watching / Next Up. Watched status is never changed. Runs when new episodes are added, every 6 hours, and from <strong>Run → Other</strong> → <em>Bump Continue Watching</em>. <em>Original-language posters</em>: a movie or series made in a language you choose (for example Danish) gets its poster in that language instead of the library's. The poster it replaced is kept and can be restored. Needs a TMDb token in Settings. Runs once a day, about 10 minutes after new titles are added, and from <strong>Run → Other</strong>.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">family_restroom</i>
@@ -3319,7 +3415,7 @@
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">sync</i>
-                    <div><strong>Automatic &amp; Manual</strong> — Both features run as part of the scheduled task, or you can trigger them at any time using the <strong>Run</strong> button → <em>Sync home screen only</em>.</div>
+                    <div><strong>When it runs</strong> — Home rows from sources and top-lists are updated on every sync. <em>Copy &amp; Sync</em> only runs when you start it, see above. <em>Row Shuffle</em> and <em>Rotating from existing</em> change by themselves at the time you chose, within 15 minutes.</div>
                 </div>
 
                 <!-- 7b. TOP-LIST -->
@@ -3332,7 +3428,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">create_new_folder</i>
-                    <div><strong>Create top-list from a tag</strong> — Choose <em>Movies</em> or <em>TV Shows</em>, pick a tag managed by the plugin and click <em>Create top-list</em>. The plugin builds the ranked library and sets up a home screen section for the users you choose. The order follows the original list order from the source (e.g. the order on a Trakt list). The list updates automatically whenever the plugin syncs that tag.</div>
+                    <div><strong>Top-list from a source</strong> — Tick <em>Create as top-list</em> on the source's <em>Home Screen</em> tab, choose its look and users there, and click <strong>Save Settings</strong>. <strong>+ Create New</strong> → <em>From a source</em> in the Top-Lists tab takes you to the same place. The plugin builds the ranked library and the home row for the users you choose. The order is the source's own (e.g. the order on a Trakt list), and the list follows the source on every sync.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">auto_awesome</i>
@@ -3344,12 +3440,12 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">edit_note</i>
-                    <div><strong>Manual top-list</strong> — Click <em>Create manual top-list</em> to hand-pick and order movies yourself, without needing an existing tag. Search your library, put the items in the order you want with the ▲ ▼ buttons, and save. Choose <em>TV Shows</em> in the <em>Create Top-List</em> dialog to rank shows instead.</div>
+                    <div><strong>Manual top-list</strong> — In the Top-Lists tab, click <strong>+ Create New</strong>, choose <em>Movies</em> or <em>TV Shows</em>, then <em>Manual</em>, to pick and order the titles yourself, without a source. Search your library, put the items in the order you want with the ▲ ▼ buttons, and save.</div>
                 </div>
                 <div class="src-cards" style="grid-template-columns: repeat(3, 1fr);">
                     <div class="src-card">
                         <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">palette</i> Badge style &amp; Max titles</div>
-                        Pick how the rank number looks, for movie and show lists alike: a number badge in one of six colours (<em>Neutral</em>, <em>Slate grey</em>, <em>Emby green</em>, <em>Ocean blue</em>, <em>Soft red</em>, <em>Violet</em>), <em>No number</em>, or <em>Top 10 tile</em>. <em>Top 10 tile</em> draws a big outlined number beside the poster on a flat background in the colour of Emby's dark theme, so the row reads as one strip, like Netflix. On a lighter or black theme the tile edges show faintly. <strong>Max titles for top-list</strong> limits how many titles the list shows (0 = all). <strong>Card size</strong> works as on the Home Screen tab: <em>Smaller</em> fits more tiles on screen.
+                        Pick how the rank number looks, for movie and show lists alike: a number badge in one of six colours (<em>Neutral</em>, <em>Slate grey</em>, <em>Emby green</em>, <em>Ocean blue</em>, <em>Soft red</em>, <em>Violet</em>), <em>No number</em>, or <em>Top 10 tile</em>. <em>Top 10 tile</em> draws a big outlined number beside the poster on a flat background in the colour of Emby's dark theme, so the row reads as one strip, like Netflix. On a lighter or black theme the tile edges show faintly. <strong>Max titles for top-list</strong> limits how many titles the list shows (0 = all). A new list from a source starts at 100; lists you already have keep their number. Long lists make every sync slower, TV shows most of all, so a warning shows under the field above 200 titles or without a limit. <strong>Card size</strong> works as on the Home Screen tab: <em>Smaller</em> fits more tiles on screen.
                     </div>
                     <div class="src-card">
                         <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">tune</i> Customise the Top 10 tile</div>
@@ -3381,11 +3477,11 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">content_paste</i>
-                    <div><strong>Paste top-list</strong> — Next to <strong>+ Create New</strong>. On https or localhost one click pastes straight from the clipboard (the browser may ask permission first); otherwise paste the copied text into the box and click <em>Open in create dialog</em>. Either way the usual create dialog for that kind of list opens, filled in. Check it and click <em>Create</em> (or <em>Save and apply</em>) – that creates the library or show tags, the home rows and the access rights exactly like <strong>+ Create New</strong>. Users are matched by name and titles by IMDb/TMDb/TVDb id (then name and year); anything this server does not have is listed at the top of the dialog, as is a source tag that does not exist here yet (<em>Create or paste the source first</em>). If a list with the same name exists, the new one gets a <em>(copy)</em> name – except a movie list fed by a tag, which is named after its tag: Create then updates the existing list.</div>
+                    <div><strong>Paste top-list</strong> — Next to <strong>+ Create New</strong>. On https or localhost one click pastes straight from the clipboard (the browser may ask permission first); otherwise paste the copied text into the box and click <em>Open in create dialog</em>. Either way the usual create dialog for that kind of list opens, filled in. Check it and click <em>Create</em> (or <em>Save and apply</em>) – that creates the library, the home rows and the access rights exactly like <strong>+ Create New</strong>. Users are matched by name and titles by IMDb/TMDb/TVDb id (then name and year); anything this server does not have is listed at the top of the dialog, as is a source tag that does not exist here yet (<em>Create or paste the source first</em>). If a list with the same name exists, the new one gets a <em>(copy)</em> name – except a movie list fed by a tag, which is named after its tag: Create then updates the existing list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
-                    <div><strong>Libraries and collections</strong> — each top-list has its own library. Its titles are copies of your movies and shows: a movie copy takes its film's text, media info and cast and is linked to it as a version, so the library reads only the copies' own nfo files and fetches nothing online. Emby does not watch these folders for changes: HSC refreshes the library itself, once, after it has written its files. <em>Hide HSC libraries</em> (on by default) keeps it out of the sidebar, "My Media" and "Latest", and <em>Show collections on top-list items</em> makes "Included in &lt;collection&gt;" show on a movie opened from a top-list. Both are in the Settings tab, see <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-8b').scrollIntoView({behavior:'smooth'});return false;">Advanced Settings</a>.</div>
+                    <div><strong>Libraries and collections</strong> — each top-list has its own library. Its titles are copies of your movies and shows: a movie copy takes its film's text, media info and cast and is linked to it as a version (unless <em>Merge top-list movies</em> is off), so the library reads only the copies' own nfo files and fetches nothing online. Emby does not watch these folders for changes: HSC refreshes the library itself, once, after it has written its files. <em>Hide HSC libraries</em> (on by default) keeps it out of the sidebar, "My Media" and "Latest", and <em>Show collections on top-list items</em> makes "Included in &lt;collection&gt;" show on a movie opened from a top-list. Both are in the Settings tab, see <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-sec-8b').scrollIntoView({behavior:'smooth'});return false;">Advanced Settings</a>.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">lock_open</i>
@@ -3393,7 +3489,7 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">block</i>
-                    <div><strong>Automatic exclusions</strong> — Movies in a top-list are automatically hidden from all other tag-based home screen rows, so the same movie (with a number badge) never shows up in another row.</div>
+                    <div><strong>Automatic exclusions</strong> — Movies in a top-list are automatically hidden from all other tag-based home screen rows, so the same movie (with a number badge) never shows up in another row. The list's library is also kept out of Emby's search, so a search shows each title once.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">tv</i>
@@ -3401,7 +3497,7 @@
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">build</i>
-                    <div><strong>Top-list section sync</strong> — If a home screen row goes out of sync after adding a new Emby library, run the <em>Top-list section sync</em> task (via the <strong>Run</strong> button or Emby's scheduled tasks page) to rebuild all the exclusion settings.</div>
+                    <div><strong>Top-list section sync</strong> — If a home screen row goes out of sync after adding a new Emby library, click <strong>Run → Other</strong> → <em>Sync top-list rows</em> to rebuild all the exclusion settings. It also runs by itself when a library is created in Emby.</div>
                 </div>
 
                 <!-- 8. SETTINGS & UTILITIES -->
@@ -3413,7 +3509,7 @@
                     <i class="md-icon help-feat-icon">tune</i>
                     <div><strong>Basic / Advanced</strong> — The switch at the top right of the page. <em>Basic</em> hides the settings for power users, such as the TV show level, tag images, priority override, the Blacklist tab and the look of home rows (card size, scroll direction …). Each of them is marked <em>Advanced</em>. One you already use stays visible in Basic; set it back to its default and save, and it is hidden. <em>Advanced</em> shows them all. Nothing is switched off by choosing Basic.</div>
                 </div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">The <strong>Settings</strong> tab has five panels: <em>External list settings</em>, <em>AI Settings</em>, <em>Settings</em>, <em>Advanced Settings</em> and <em>Backup &amp; Restore</em>. Click <strong>Save Settings</strong> after a change.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">The <strong>Settings</strong> tab has six panels: <em>External list settings</em>, <em>AI Settings</em>, <em>User groups</em>, <em>Settings</em>, <em>Advanced Settings</em> and <em>Backup &amp; Restore</em>. Click <strong>Save Settings</strong> after a change.</div>
                 <div class="hsc-eyebrow" style="margin:14px 0 8px;">External list settings</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">key</i>
@@ -3466,11 +3562,17 @@
                     <div><strong>API key visibility</strong> — All API key fields are hidden by default for security. Tick the <em>Show</em> checkbox next to a field to reveal the value. The checkbox resets to hidden every time you open the settings page.</div>
                 </div>
 
+                <div class="hsc-eyebrow" style="margin:18px 0 8px;">User groups</div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">groups</i>
+                    <div><strong>User groups</strong> — Users you often pick together, such as Family or Kids. Click <em>New group</em>, give it a name and tick its users; a user can be in several groups. Every list where you pick users (a source's home row and playlist, top-lists, Your Next Watch, Copy &amp; Sync, Continue Watching bump) then has a row <em>Add group</em> under <em>Select only</em>. Click a group to tick its users: the users already ticked stay, so you can add several groups. When all of a group's users are ticked the group is marked with a check, and a click unticks them, except users who are also in another group that is marked: they stay ticked. A group is only a shortcut: a source does not remember it, so changing or deleting a group later does not change who is picked anywhere. Save the settings before you use a new or changed group.</div>
+                </div>
+
                 <div class="hsc-eyebrow" style="margin:18px 0 8px;">Settings</div>
                 <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">General settings under <em>Settings</em> in the <strong>Settings</strong> tab. Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">shield</i>
-                    <div><strong>Preserve tags and collections on empty result</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — If an External or AI source returns zero items — for example because the website was temporarily unreachable — the plugin keeps the existing tags and collection members as they are instead of removing everything. This prevents an accidental wipe-out caused by a network hiccup. In a source with several URLs only the empty URL is held: it uses the titles it gave on its last good read, and the source's other URLs are synced as usual (titles that left them are removed). A URL that no longer exists (HTTP 404) is left out of such a source, with an error in the log — remove or fix it.</div>
+                    <div><strong>Preserve tags and collections on empty result</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — On by default. If an External or AI source returns zero items — for example because the website was temporarily unreachable — the plugin keeps the existing tags and collection members as they are instead of removing everything. This prevents an accidental wipe-out caused by a network hiccup. In a source with several URLs only the empty URL is held: it uses the titles it gave on its last good read, and the source's other URLs are synced as usual (titles that left them are removed). A URL that no longer exists (HTTP 404) is left out of such a source, with an error in the log — remove or fix it.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">done_all</i>
@@ -3479,6 +3581,10 @@
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bolt</i>
                     <div><strong>Real-time tagging</strong> <span style="opacity:0.6;">(Tags &amp; Collections)</span> — On by default. A movie or show that is on one of your External or AI lists gets the source's tag as soon as Emby adds or updates it, so a tag row shows a new title before the next sync. Collections and playlists still wait for the sync. Off: titles get their tags at the next sync. On a very large library that is scanned often, turning it off saves the server work. Top-list copies are linked to their movie either way.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">event_busy</i>
+                    <div><strong>Schedule status</strong> <span style="opacity:0.6;">(Home screen)</span> — The title of a home row that shows a source's tag while the source is outside its schedule (the row is empty then, so Emby does not show it). <em>Mark with [INACTIVE]</em> (default) puts [INACTIVE] in front, so you can see in Emby's home screen settings which rows are waiting for their schedule. <em>Keep title</em> leaves the title as it is all year. Choose it if an Emby app, such as Apple TV, keeps row titles until it is restarted and still shows [INACTIVE] after the row is back. Applies at the next sync. Collection and playlist rows are removed outside the schedule either way.</div>
                 </div>
                 <div id="help-hide-libs" class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
@@ -3490,7 +3596,7 @@
                 </div>
 
                 <div id="help-sec-8b" class="hsc-eyebrow" style="margin:18px 0 8px;">Advanced Settings</div>
-                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are shown in both <em>Basic</em> and <em>Advanced</em>, except <em>Keep top-list shows out of More Like This</em> and <em>Keep top-list shows out of Favorites</em>, which are shown in <em>Advanced</em> (and in <em>Basic</em> while they are off). Tick one and click <strong>Save Settings</strong>.</div>
+                <div class="step-text" style="margin-bottom:10px;font-size:0.92em;">Optional settings for troubleshooting and extra features, in four groups under <em>Advanced Settings</em> in the <strong>Settings</strong> tab. They are all shown in both <em>Basic</em> and <em>Advanced</em>. Tick one and click <strong>Save Settings</strong>.</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">bug_report</i>
                     <div><strong>Extended log</strong> <span style="opacity:0.6;">(Logging &amp; Troubleshooting)</span> — Shows source details, per-item changes, timings and error details in the log window. Turn it on when something isn't working as expected. The plugin's own log file (<em>Download logs</em>) always has these lines, also with it off.</div>
@@ -3512,9 +3618,14 @@
                     <div><strong>Show collections on top-list items</strong> <span style="opacity:0.6;">(Top-lists)</span> — Adds each top-list movie to the same collections as the original, so "Included in &lt;collection&gt;" also shows when a movie is opened from a top-list. Depending on the collection's sort order, it may then show the top-list version with its rank-badge poster. A ranked collection (<em>Keep the list order</em>) is left out: it keeps its own copies.</div>
                 </div>
                 <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">call_merge</i>
+                    <div><strong>Merge top-list movies</strong> <span style="opacity:0.6;">(Top-lists)</span> — On by default. A movie in a top-list is a copy of your movie, and it is linked to the original as a version, like a 4K and a 1080p file of the same movie. That is why the movie shows only once in Emby. What the copy is called in the version list is up to you, see <em>Version name for top-list movies</em> below. Switched off, the copies are not linked, so the version list shows only your own files, and the movie shows more than once: under Favorites, on genre pages and in views of all movies, once for each top-list it is on as well as the original. Search still shows only the original, and so does Continue Watching while <em>Hide HSC libraries</em> is on. Watched status and resume points are shared either way, except for movies without a TMDb, IMDb or TVDb id. Your own versions of a movie stay merged, and ranked collections (<em>Keep the list order</em>) are not affected. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
+                </div>
+                <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">visibility_off</i>
-                    <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
-                    <div><strong>Keep top-list shows out of Favorites</strong> <span style="opacity:0.6;">(Top-lists, Advanced)</span> — On by default. Without it, Emby keeps a top-list show and your show as one: a favorite show or episode shows up under Favorites once for each top-list it is on, as well as the original. With this on, each top-list show gets its own watched status. The plugin keeps it the same as the original's both ways: watching an episode from the top-list marks it watched in your show, and a resume point follows along. A favorite or rating set on a top-list show is moved to your show after a few seconds. There it shows up once under Favorites and stays when the show leaves the top-list; the heart then shows on your show, not on the top-list show. While <em>Dry Run Mode</em> is on, nothing is carried over; the next run catches up. Movie top-lists are not affected: a movie copy is linked to its film as a version. A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
+                    <div><strong>Version name for top-list movies</strong> <span style="opacity:0.6;">(Top-lists)</span> — What a movie from a top-list is called in Emby's version list. Empty (the default) gives the title and year: "Top Gun (1986)". To tell it from your own files, write your own text and add variables, which are filled in for each movie: <code>{title}</code>, <code>{year}</code>, <code>{quality}</code> (4K, 1080p …), <code>{hdr}</code> (Dolby Vision, HDR10+, HDR10, HLG), <code>{video}</code> (HEVC, H264 …), <code>{audio}</code> (the best track: Atmos, TrueHD, AC3 …) and <code>{list}</code> (the top-list's home row title). <code>{quality} - top-list</code> gives "4K - top-list", and <code>{title} ({year}) - {quality} {hdr}</code> gives "Top Gun (1986) - 4K Dolby Vision". A variable without a value is left out together with the dash or brackets around it. Emby reads a .strm file only when it is played, so the plugin reads the ones on your top-lists itself the first time they need a name. That can make the first sync a little longer. A file that can't be read gets a name without those parts, and is tried again the next day. With <code>{list}</code> a movie on two top-lists has one version for each list, with different names. The name is also the copy's file name, so a change makes all movie copies again once, at the next full sync or <strong>Run Group</strong>. Watched status and favorites stay, except for movies without a TMDb, IMDb or TVDb id. Characters a file name can't hold are replaced with _.</div>
+                    <div><strong>Keep top-list shows out of More Like This</strong> <span style="opacity:0.6;">(Top-lists)</span> — On by default. A show in a top-list is a copy of your show, and Emby treats it as a show of its own: with the original's genres and studios it shows up, with its rank-badge poster, under "More Like This" on other shows and on genre pages. With this on, the copies get no genres or studios, so they stay out of both; their details page then shows none. Movie top-lists are not affected: a movie copy is linked to its film as a version (<em>Merge top-list movies</em>). A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
+                    <div><strong>Keep top-list shows out of Favorites</strong> <span style="opacity:0.6;">(Top-lists)</span> — On by default. Without it, Emby keeps a top-list show and your show as one: a favorite show or episode shows up under Favorites once for each top-list it is on, as well as the original. With this on, each top-list show gets its own watched status. The plugin keeps it the same as the original's both ways: watching an episode from the top-list marks it watched in your show, and a resume point follows along. A favorite or rating set on a top-list show is moved to your show after a few seconds. There it shows up once under Favorites and stays when the show leaves the top-list; the heart then shows on your show, not on the top-list show. While <em>Dry Run Mode</em> is on, nothing is carried over; the next run catches up. Movie top-lists are not affected: a movie copy is linked to its film as a version (<em>Merge top-list movies</em>). A change applies, both ways, at the next full sync or when you click <strong>Run Group</strong> on the top-list.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">share</i>
@@ -3536,7 +3647,7 @@
                 <div class="hsc-eyebrow" style="margin:18px 0 8px;">Running, logs and tools</div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">play_circle</i>
-                    <div><strong>Run button</strong> — Start a run by hand at any time; hover an option to see what it does. <em>Full sync</em> (the two below together), <em>Sync tags and collections</em> (every active source: tags, collections, playlists, home rows and top-lists) and <em>Sync home screen</em> (copies the source user's home screen to the selected users). <em>Other</em> opens the runs that also start by themselves: <em>Bump Continue Watching</em>, <em>Sync top-list rows</em> (each top-list row shows only its own library; also runs when a library is created in Emby) and <em>Merge top-list versions</em> (links top-list movies to the library movie as an extra version). While a sync, Run Group, Home Screen Sync or top-list sync is busy, <em>Last run</em> at the top of the page shows the step it is on and how long it has been running, e.g. <em>Running · Playlists — Top 10: 34/88 users · 1m 12s</em>. Runs never overlap: a sync, Run Group, Home Screen Sync or top-list sync started while another is busy waits for it to finish (shown as <em>… waiting for … to finish</em>) and then runs.</div>
+                    <div><strong>Run button</strong> (bottom right) — Start a run by hand at any time; hover an option to see what it does. <em>Full sync</em> (the two below together), <em>Sync tags and collections</em> (every active source: tags, collections, playlists, home rows and top-lists) and <em>Sync home screen</em> (copies the source user's home screen to the selected users). <em>Other</em> opens the runs that also start by themselves: <em>Bump Continue Watching</em>, <em>Sync top-list rows</em> (each top-list row shows only its own library; also runs when a library is created in Emby), <em>Merge top-list versions</em> (links top-list movies to the library movie as an extra version), <em>Original-language posters</em> and <em>Random pick</em>. While a sync, Run Group, Home Screen Sync or top-list sync is busy, <em>Last run</em> at the top of the page shows the step it is on and how long it has been running, e.g. <em>Running · Playlists — Top 10: 34/88 users · 1m 12s</em>. Runs never overlap: a sync, Run Group, Home Screen Sync or top-list sync started while another is busy waits for it to finish (shown as <em>… waiting for … to finish</em>) and then runs.</div>
                 </div>
                 <div id="help-gentle-mode" class="help-feature-row">
                     <i class="md-icon help-feat-icon">slow_motion_video</i>
@@ -3544,23 +3655,25 @@
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">schedule</i>
-                    <div><strong>Scheduled tasks</strong> — the plugin's tasks are on Emby's <em>Scheduled Tasks</em> page (server settings), where you can change when they run:
+                    <div><strong>Scheduled tasks</strong> — three of the plugin's tasks are on Emby's <em>Scheduled Tasks</em> page (server settings), where you can change when they run:
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li><strong>Tag &amp; Collection Sync</strong> — the full sync; every day at 04:00 by default.</li>
-                            <li><strong>Home Screen Sync</strong> and <strong>Top-list section sync</strong> — no schedule of their own; run from <strong>Run</strong> or by hand.</li>
-                            <li><strong>Continue Watching Bump</strong> — every 6 hours, and when new episodes are added.</li>
+                            <li><strong>Home Screen Sync</strong> — Copy &amp; Sync. No schedule of its own: start it from <strong>Run</strong>, or add a schedule here.</li>
                             <li><strong>Random pick</strong> — checks every 15 minutes and makes a new pick for sources with <em>Random pick</em> when their hour, day or week has changed. Also under <strong>Run → Other</strong>.</li>
-                            <li><em>Schedule Switch</em> is not listed: every 15 minutes it starts the sync when a source's schedule starts or ends.</li>
-                            <li><em>Timed runs</em> on a source are not listed either: the plugin starts them by itself at whole hours.</li>
+                            <li>The rest is not listed there and runs by itself: the Continue Watching bump (every 6 hours, and when new episodes are added), Original-language posters (once a day, and after new titles are added), the top-list rows (when a library is created in Emby), and <em>Timed runs</em> on a source (at whole hours).</li>
+                            <li><em>Schedule Switch</em> is not listed either: every 15 minutes it starts the sync when a source's schedule starts or ends, and makes the changes that are due in <em>Row Shuffle</em> and <em>Rotating from existing</em>.</li>
                         </ul></div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">receipt_long</i>
-                    <div><strong>Logs</strong> — the <strong>Logs</strong> button at the top of the page shows the last run, in three tabs: <em>Sync</em>, <em>Home Screen</em> and <em>Top-list</em>, each with a coloured dot for how it went and when it ran. Green lines went well, yellow ones are warnings and red ones errors. Turn on <em>Extended log</em> for more detail. <strong>Download logs</strong> (bottom left of the log window) saves one zip for troubleshooting: the plugin's own log of the last 7 days with every detail line, the latest run of each task, the settings and a snapshot of the server (libraries, users and their library access, every user's home rows, the top-lists). API keys are always hidden; tick <em>Anonymise user names</em> to replace each user's name and id with User 1, User 2 … (names you typed into sources, tags or libraries yourself may still contain them). <em>Show who is who</em> in the same window lists which number each user gets, so you can say which user you mean; that list is never put in the zip.</div>
+                    <div><strong>Logs</strong> — the <strong>Logs</strong> button at the top of the page shows the last run, in four tabs: <em>Tag &amp; Collections</em>, <em>Home Screen</em>, <em>Top-list</em> and <em>Posters</em>, each with a coloured dot for how it went and when it ran. Green lines went well, yellow ones are warnings and red ones errors. Turn on <em>Extended log</em> for more detail. <strong>Download logs</strong> (bottom left of the log window) saves one zip for troubleshooting: the plugin's own log of the last 7 days with every detail line, the latest run of each task, the settings and a snapshot of the server (libraries, users and their library access, every user's home rows, the top-lists). API keys are always hidden; tick <em>Anonymise user names</em> to replace each user's name and id with User 1, User 2 … (names you typed into sources, tags or libraries yourself may still contain them). <em>Show who is who</em> in the same window lists which number each user gets, so you can say which user you mean; that list is never put in the zip.</div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">auto_delete</i>
                     <div><strong>Cleanup tab</strong> — Lists every tag, collection and playlist in Emby with its item count; the ones the plugin manages carry a <em>Managed by HSC Plugin</em> badge. Use <em>Remove</em> to clear out ones you no longer need; nothing changes until you confirm the summary with <em>Confirm &amp; Save</em>. Removing a <em>tag</em> takes that tag off every item that has it (films, shows, episodes, collections and so on) — the items themselves stay. Removing a <em>collection</em> deletes the collection itself from Emby, with its poster and background; the films and shows that were in it stay in your library. <em>Playlists</em> shows every user's playlists, with the user who owns each one (<em>+2</em> means it is also shared with two more users, hover to see who; <em>Public</em> means every user sees it); <em>Filter users</em> shows just some users' playlists, and the search also finds a playlist by its owner's name. A playlist marked <em>No owner</em> belongs to no user, for example because its owner was removed (users it was shared with still see it). Removing a playlist deletes it for its owner and everyone it is shared with; the items in it stay. If an active group still makes that tag, collection or playlist, the next sync puts it back — the summary offers to deactivate that group. Tick <em>Only managed by HSC</em> to show just the plugin's own; this choice is remembered in your browser.</div>
+                </div>
+                <div class="help-feature-row">
+                    <i class="md-icon help-feat-icon">playlist_remove</i>
                     <div><strong>Missing tab</strong> <span style="opacity:0.6;">(with <em>Show missing titles</em> in Features)</span> — The movies and shows on your External and AI lists that are not in your library, with their posters, and the episodes your shows lack. Click a poster for the lists the title is on and its place on each, links to IMDb and TMDb, and for a show its seasons and episodes. Pick one list in <em>All lists</em> to see only what is missing from it, in the list's own order (#1, #2 …); <em>Sort</em> also orders by name, year, the titles on the most lists, or the shows that lack the most episodes. The two buttons on the right switch between posters and a compact list; that choice is remembered in your browser. <em>Lists</em> shows a card per list with how much of it is in your library: click one to see what is missing from it. The tab compares the lists with your library each time it opens, so a title you add is gone at once; the lists themselves are read on each sync.</div>
                 </div>
                 <div class="help-feature-row">
@@ -3577,7 +3690,7 @@
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">save</i>
-                    <div><strong>Backup &amp; Restore</strong> — Export your plugin configuration (settings, API keys, tag &amp; collection groups, saved filters, top lists and home screen sync) to a file, or restore any selection of those sections from a previous backup. Found at the bottom of the <strong>Settings</strong> tab. Recommended before making large changes. The file holds your API keys, so keep it private. To move just one source or top-list to another server, use <strong>Copy</strong> on it and <strong>Paste source</strong> / <strong>Paste top-list</strong> on the other server instead.</div>
+                    <div><strong>Backup &amp; Restore</strong> — Export your plugin configuration (settings, API keys, tag &amp; collection groups, saved filters, top lists and home screen sync) to a file, or restore any selection of those sections from a previous backup. Found at the bottom of the <strong>Settings</strong> tab. Recommended before making large changes. The file holds your API keys, so keep it private. Restore is not possible while a sync is running: wait until it has finished. The settings are back at once; Emby follows with the next sync, so <em>Run a sync afterwards</em> is ticked in the Restore window. That sync makes what the backup has and removes what you added later: the tags, collections, home rows, playlists and top-lists of sources that are not in the backup, and the rows and playlists of users you added to a source since. Untick it to look over the settings first. Copy &amp; Sync is not part of that sync. To move just one source or top-list to another server, use <strong>Copy</strong> on it and <strong>Paste source</strong> / <strong>Paste top-list</strong> on the other server instead.</div>
                 </div>
 
                 <!-- 9. TROUBLESHOOTING -->
@@ -3610,7 +3723,7 @@
                     <div><strong>A source came back empty, or its tags disappeared</strong>
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li>The log says why, e.g. a missing or wrong key, a private list, or a site that could not be reached. Check the key under <em>External list settings</em> and use <strong>Test</strong> next to the URL.</li>
-                            <li>Turn on <em>Preserve tags and collections on empty result</em> so a failed fetch keeps the old titles instead of removing them.</li>
+                            <li>Check that <em>Preserve tags and collections on empty result</em> (Settings) is on, as it is by default: a failed fetch then keeps the old titles instead of removing them.</li>
                             <li>A source saved without a URL (or with nothing picked) is skipped and changes nothing.</li>
                         </ul></div>
                 </div>
@@ -3636,7 +3749,7 @@
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">bug_report</i>
-                    <div><strong>Still stuck?</strong> Click <strong>Report a Bug</strong> at the top of the page: it links to GitHub Issues and the plugin's Emby forum thread. Say what you expected, what happened, the source type and settings, and attach the zip from <strong>Download logs</strong> in the log window – soon after the problem, as the log keeps 7 days.</div>
+                    <div><strong>Still stuck?</strong> Click <strong>Report bug</strong> at the top of the page: it links to GitHub Issues and the plugin's Emby forum thread. Say what you expected, what happened, the source type and settings, and attach the zip from <strong>Download logs</strong> in the log window – soon after the problem, as the log keeps 7 days.</div>
                 </div>
 
                 <div style="text-align:right; margin-top:24px; padding-top:16px; border-top:1px solid var(--plugin-popup-border);">
@@ -3698,7 +3811,7 @@
                             <li><em>Add as home screen section</em> is ticked on the source's <em>Home Screen</em> tab.</li>
                             <li>The user is ticked under <em>Target Users</em>.</li>
                             <li>A run finished after you saved: see <em>Last run</em> at the top, or <strong>Logs</strong>.</li>
-                            <li><em>Copy &amp; Sync</em> (Home Screen tab) replaces its target users' rows with the source user's: tick that source user on the row too.</li>
+                            <li><em>Copy &amp; Sync</em> (Home Screen tab) can replace a user's rows with the source user's: tick that source user on the row too, or turn on <em>Keep each user's own rows</em>.</li>
                             <li>Refresh the Emby app, or sign out and in again: apps keep the old home screen until then.</li>
                         </ul>
                     </div>
@@ -3734,7 +3847,7 @@
                         <strong>Trakt:</strong> Go to <a href="https://trakt.tv/oauth/applications" target="_blank" class="help-link">trakt.tv/oauth/applications</a> and sign in.
                         Click <em>New Application</em>, give it any name, and in the <em>Redirect URI</em> field type exactly: <code>http://localhost</code>
                         (this is just a required placeholder — don't visit that address).
-                        Click Save, then copy the <em>Client ID</em> and paste it here.
+                        Click Save, then copy the <em>Client ID</em> and paste it under <em>External list settings</em>.
                     </div>
                     <div style="border-top:1px solid var(--plugin-popup-border); padding-top:10px; margin-bottom:10px;">
                         <strong>MDBList:</strong> Only needed for private lists; public lists work without it. Go to <a href="https://mdblist.com/preferences/" target="_blank" class="help-link">mdblist.com/preferences</a>,
@@ -3745,7 +3858,7 @@
                         scroll to <em>API Read Access Token</em>, and copy the long token — not the short API Key above it.
                     </div>
                     <div style="border-top:1px solid var(--plugin-popup-border); padding-top:10px;">
-                        <strong>OpenAI / Gemini:</strong> Only needed if you want to use the <em>AI created lists</em> source type.
+                        <strong>AI (Gemini, OpenAI, Claude or another service):</strong> Only needed if you want to use the <em>AI created list</em> source type.
                         API key fields are hidden by default — tick the <em>Show</em> checkbox next to each field to see what you've entered.
                     </div>
                 </div>
@@ -3803,7 +3916,7 @@
             <div class="modal-header-bar">
                 <i class="md-icon modal-header-icon">filter_list</i>
                 <div>
-                    <h2 class="modal-header-title">Local Media Information — Filter Guide</h2>
+                    <h2 class="modal-header-title">Smart Playlist — Filter Guide</h2>
                     <span class="modal-header-sub">How the smart filter rules work</span>
                 </div>
                 <button type="button" class="modal-header-close" data-close="btnCloseMiHelp" aria-label="Close" title="Close"><i class="md-icon">close</i></button>

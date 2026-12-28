@@ -42,7 +42,7 @@ namespace HomeScreenCompanion
     /// Triggers: a user's data saved on an episode, season or series (not playback progress, the
     /// stop follows), a new copy episode indexed, and a copy series whose ids changed. They are
     /// collected and handled once they go quiet. Every top-list run fills in the copies of the list
-    /// it wrote (ReconcileFolder, from ShowTopList.ApplyIndexed). Writes are compared first, so the
+    /// it wrote (Reconcile, after ShowTopList.ApplyIndexed). Writes are compared first, so the
     /// events our own saves raise end in a check that changes nothing.
     ///
     /// Dry run: nothing is carried over, the log says what would be (owner, 2026-12-15); the next
@@ -142,12 +142,8 @@ namespace HomeScreenCompanion
         {
             if (_libraryManager == null || _itemRepository == null) return;
             var seriesKey = copySeries.PresentationUniqueKey;
-            var children = _libraryManager.GetItemList(new InternalItemsQuery
-            {
-                AncestorIds = new[] { copySeries.InternalId },
-                IncludeItemTypes = new[] { "Season", "Episode" },
-                Recursive = true
-            }).Where(ShowTopList.IsCopy).ToList();
+            var children = ShowTopList.ItemsBelow(_libraryManager, copySeries)
+                .Where(i => (i is Season || i is Episode) && ShowTopList.IsCopy(i)).ToList();
             var save = new List<BaseItem>();
             foreach (var child in children)
             {
@@ -236,7 +232,7 @@ namespace HomeScreenCompanion
                             {
                                 var series = copy as Series ?? (copy as Season)?.Series ?? (copy as Episode)?.Series;
                                 if (series == null) continue;
-                                if (copy is Series) foreach (var u in all) SyncSeries(u, series, map, dry, counts, null);
+                                if (copy is Series) SyncSeries(series, map, dry, counts, (_, __) => all);
                                 else foreach (var u in all) SyncItem(u, copy, map, dry, counts, source: null);
                             }
                             catch (Exception ex) { _logger?.Warn($"[TopList] Watched status of top-list copy '{copy.Name}' could not be filled in: {ex.Message}"); }
@@ -250,35 +246,51 @@ namespace HomeScreenCompanion
         }
 
         /// <summary>
-        /// Fills in every copy series in a show list folder for every user, both ways. Called by
-        /// ShowTopList.ApplyIndexed (full sync, Run Group, the page's top-list buttons), after the
-        /// copies got their ids. A run in dry run never gets here (SyncTopListFolders stops first).
+        /// Fills in every copy series in these show list folders for every user, both ways. Called
+        /// once per run (full sync, Run Group, the page's top-list buttons), after every list's
+        /// ShowTopList.ApplyIndexed: the copies need their ids. Each show is compared once with all
+        /// its copies, whichever lists they are in, and only for the users who have saved data for
+        /// one of them. A run in dry run never gets here (SyncTopListFolders stops first).
         /// </summary>
-        internal static void ReconcileFolder(string folderPath)
+        internal static void Reconcile(ICollection<string> folderPaths)
         {
-            if (!Enabled || _libraryManager == null || _userManager == null || _userDataManager == null || _json == null) return;
+            if (folderPaths.Count == 0 || !Enabled || _libraryManager == null || _userManager == null || _userDataManager == null || _json == null) return;
             var map = Map.Read();
-            var prefix = folderPath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            var copySeries = map.CopyToOriginal.Keys
-                .Select(id => _libraryManager.GetItemById(id))
-                .Where(s => s is Series && !string.IsNullOrEmpty(s.Path) && s.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            if (copySeries.Count == 0) return;
+            var prefixes = folderPaths.Select(f => f.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).ToList();
+            // One copy of each show is enough: SyncSeries takes the original and all its copies.
+            var shows = map.OriginalToCopies.Values
+                .Select(copies => copies.FirstOrDefault(c => prefixes.Any(p => c.Path.StartsWith(p, StringComparison.OrdinalIgnoreCase))))
+                .Where(c => c != null).ToList();
+            if (shows.Count == 0) return;
             bool dry = DryRun.On;
             var counts = new Counts();
+            // Which users have saved data under each key: a title nobody has any for is skipped unread.
+            var usersByKey = new Dictionary<string, List<User>>(StringComparer.Ordinal);
             foreach (var user in ActiveUsers())
-            {
-                // The user's saved data by key: pairs where neither side has any are skipped unread.
-                var known = new HashSet<string>(_userDataManager.GetAllUserData(user.InternalId)
-                    .Select(d => d.Key).Where(k => !string.IsNullOrEmpty(k)), StringComparer.Ordinal);
-                if (known.Count == 0) continue;
-                foreach (var s in copySeries)
+                foreach (var key in _userDataManager.GetAllUserData(user.InternalId).Select(d => d.Key))
                 {
-                    try { SyncSeries(user, s!, map, dry, counts, known); }
-                    catch (Exception ex) { _logger?.Warn($"[TopList] Watched status of top-list copy '{s!.Name}' could not be filled in: {ex.Message}"); }
+                    if (string.IsNullOrEmpty(key)) continue;
+                    if (!usersByKey.TryGetValue(key, out var list)) usersByKey[key] = list = new List<User>(1);
+                    if (list.Count == 0 || list[list.Count - 1] != user) list.Add(user);
                 }
+            if (usersByKey.Count == 0) return;
+            IEnumerable<User> UsersFor(BaseItem original, List<BaseItem> copies)
+            {
+                List<User>? found = null;
+                foreach (var item in copies.Concat(new[] { original }))
+                {
+                    if (!usersByKey.TryGetValue(item.GetUserDataKey(null) ?? "", out var list) || list == found) continue;
+                    found = found == null ? list : found.Union(list).ToList(); // each user once
+                }
+                return found ?? Enumerable.Empty<User>();
             }
-            counts.Log(dry, Path.GetFileName(folderPath.TrimEnd(Path.DirectorySeparatorChar)));
+            foreach (var show in shows)
+            {
+                try { SyncSeries(show!, map, dry, counts, UsersFor); }
+                catch (Exception ex) { _logger?.Warn($"[TopList] Watched status of top-list copy '{show!.Name}' could not be filled in: {ex.Message}"); }
+                map.Forget(show!); // its episodes and its copies' are not needed again
+            }
+            counts.Log(dry, folderPaths.Count == 1 ? Path.GetFileName(folderPaths.First().TrimEnd(Path.DirectorySeparatorChar)) : null);
         }
 
         private static List<User> ActiveUsers() =>
@@ -300,15 +312,24 @@ namespace HomeScreenCompanion
                 var map = new Map();
                 var root = ShowTopList.TopListsFolder;
                 if (root == null || !Directory.Exists(root) || _libraryManager == null || _json == null) return map;
+                // Every copy series in one query: looking each one up by its path took far longer.
+                var copiesByPath = new Dictionary<string, BaseItem>(StringComparer.Ordinal);
+                foreach (var s in _libraryManager.GetItemList(new InternalItemsQuery
+                {
+                    IncludeItemTypes = new[] { "Series" },
+                    Recursive = true,
+                    PathStartsWith = root
+                }))
+                    if (ShowTopList.IsCopy(s)) copiesByPath[s.Path.TrimEnd(Path.DirectorySeparatorChar)] = s;
+                if (copiesByPath.Count == 0) return map;
                 foreach (var dir in Directory.GetDirectories(root))
                 {
                     if (!ShowTopList.IsShowFolder(dir)) continue;
                     foreach (var entry in ShowTopList.ReadManifest(dir, _json))
                     {
-                        if (!Guid.TryParse(entry.SeriesId, out var g)) continue;
-                        var original = _libraryManager.GetItemById(g);
-                        var copy = _libraryManager.FindByPath(Path.Combine(dir, entry.Folder), true);
-                        if (!(original is Series) || !(copy is Series) || ShowTopList.IsCopy(original)) continue;
+                        var original = ShowTopList.OriginalOf(entry, _libraryManager);
+                        if (!(original is Series) || ShowTopList.IsCopy(original)
+                            || !copiesByPath.TryGetValue(Path.Combine(dir, entry.Folder), out var copy)) continue;
                         map.CopyToOriginal[copy.InternalId] = original;
                         if (!map.OriginalToCopies.TryGetValue(original.InternalId, out var list))
                             map.OriginalToCopies[original.InternalId] = list = new List<BaseItem>();
@@ -318,57 +339,58 @@ namespace HomeScreenCompanion
                 return map;
             }
 
+            // Drops the episodes and seasons read for a show (its original and all its copies).
+            internal void Forget(BaseItem copySeries)
+            {
+                if (!CopyToOriginal.TryGetValue(copySeries.InternalId, out var original)) return;
+                foreach (var s in OriginalToCopies[original.InternalId].Concat(new[] { original }))
+                {
+                    _episodes.Remove(s.InternalId);
+                    _seasons.Remove(s.InternalId);
+                }
+            }
+
             internal BaseItem? Episode(BaseItem series, int season, int number)
             {
-                if (!_episodes.TryGetValue(series.InternalId, out var byNumber))
+                Load(series);
+                return _episodes[series.InternalId].TryGetValue((season, number), out var e) ? e : null;
+            }
+
+            private void Load(BaseItem series)
+            {
+                if (_episodes.ContainsKey(series.InternalId)) return;
+                var episodes = new Dictionary<(int, int), BaseItem>();
+                var seasons = new Dictionary<int, BaseItem>();
+                bool isCopy = ShowTopList.IsCopy(series);
+                foreach (var item in ShowTopList.ItemsBelow(_libraryManager!, series))
                 {
-                    byNumber = new Dictionary<(int, int), BaseItem>();
-                    foreach (var ep in _libraryManager!.GetItemList(new InternalItemsQuery
+                    if (!item.IndexNumber.HasValue || ShowTopList.IsCopy(item) != isCopy) continue;
+                    if (item is Episode && !item.IsVirtualItem)
                     {
-                        AncestorIds = new[] { series.InternalId },
-                        IncludeItemTypes = new[] { "Episode" },
-                        Recursive = true,
-                        IsVirtualItem = false
-                    }))
-                    {
-                        if (!ep.IndexNumber.HasValue || ShowTopList.IsCopy(ep) != ShowTopList.IsCopy(series)) continue;
-                        var k = (ep.ParentIndexNumber ?? 1, ep.IndexNumber.Value);
-                        if (!byNumber.ContainsKey(k)) byNumber[k] = ep;
+                        var k = (item.ParentIndexNumber ?? 1, item.IndexNumber.Value);
+                        if (!episodes.ContainsKey(k)) episodes[k] = item;
                     }
-                    _episodes[series.InternalId] = byNumber;
+                    else if (item is Season && !seasons.ContainsKey(item.IndexNumber.Value)) seasons[item.IndexNumber.Value] = item;
                 }
-                return byNumber.TryGetValue((season, number), out var e) ? e : null;
+                _episodes[series.InternalId] = episodes;
+                _seasons[series.InternalId] = seasons;
             }
 
             internal IEnumerable<BaseItem> Episodes(BaseItem series)
             {
-                Episode(series, -1, -1);
+                Load(series);
                 return _episodes[series.InternalId].Values;
             }
 
             internal BaseItem? Season(BaseItem series, int number)
             {
-                if (!_seasons.TryGetValue(series.InternalId, out var byNumber))
-                {
-                    byNumber = new Dictionary<int, BaseItem>();
-                    foreach (var s in _libraryManager!.GetItemList(new InternalItemsQuery
-                    {
-                        AncestorIds = new[] { series.InternalId },
-                        IncludeItemTypes = new[] { "Season" },
-                        Recursive = true
-                    }))
-                    {
-                        if (!s.IndexNumber.HasValue || ShowTopList.IsCopy(s) != ShowTopList.IsCopy(series)) continue;
-                        if (!byNumber.ContainsKey(s.IndexNumber.Value)) byNumber[s.IndexNumber.Value] = s;
-                    }
-                    _seasons[series.InternalId] = byNumber;
-                }
-                return byNumber.TryGetValue(number, out var x) ? x : null;
+                Load(series);
+                return _seasons[series.InternalId].TryGetValue(number, out var x) ? x : null;
             }
 
             internal IEnumerable<BaseItem> Seasons(BaseItem series)
             {
-                Season(series, -1);
+                Load(series);
                 return _seasons[series.InternalId].Values;
             }
         }
@@ -403,26 +425,23 @@ namespace HomeScreenCompanion
             }
         }
 
-        // A whole copy series (and so its original and the original's other copies) for one user.
-        // known: the user's saved keys (ReconcileFolder), to skip pairs neither side has data for.
-        private static void SyncSeries(User user, BaseItem copySeries, Map map, bool dry, Counts counts, HashSet<string>? known)
+        // A whole copy series (and so its original and the original's other copies). usersFor: the
+        // users to compare an item and its copies for.
+        private static void SyncSeries(BaseItem copySeries, Map map, bool dry, Counts counts, Func<BaseItem, List<BaseItem>, IEnumerable<User>> usersFor)
         {
             if (!map.CopyToOriginal.TryGetValue(copySeries.InternalId, out var originalSeries)) return;
             var copies = map.OriginalToCopies[originalSeries.InternalId];
-            bool Worth(BaseItem original, IEnumerable<BaseItem> others) =>
-                known == null || known.Contains(original.GetUserDataKey(null) ?? "") || others.Any(c => known.Contains(c.GetUserDataKey(null) ?? ""));
+            void Each(BaseItem original, List<BaseItem> others, bool playstate)
+            {
+                if (others.Count == 0) return;
+                foreach (var user in usersFor(original, others)) Sync(user, original, others, playstate, dry, counts, null);
+            }
 
-            if (Worth(originalSeries, copies)) Sync(user, originalSeries, copies, playstate: false, dry, counts, null);
+            Each(originalSeries, copies, playstate: false);
             foreach (var season in map.Seasons(originalSeries))
-            {
-                var others = copies.Select(c => map.Season(c, season.IndexNumber!.Value)).Where(x => x != null).ToList();
-                if (others.Count > 0 && Worth(season, others!)) Sync(user, season, others!, playstate: false, dry, counts, null);
-            }
+                Each(season, copies.Select(c => map.Season(c, season.IndexNumber!.Value)).Where(x => x != null).ToList()!, playstate: false);
             foreach (var ep in map.Episodes(originalSeries))
-            {
-                var others = copies.Select(c => map.Episode(c, ep.ParentIndexNumber ?? 1, ep.IndexNumber!.Value)).Where(x => x != null).ToList();
-                if (others.Count > 0 && Worth(ep, others!)) Sync(user, ep, others!, playstate: true, dry, counts, null);
-            }
+                Each(ep, copies.Select(c => map.Episode(c, ep.ParentIndexNumber ?? 1, ep.IndexNumber!.Value)).Where(x => x != null).ToList()!, playstate: true);
         }
 
         // ── Carrying over ───────────────────────────────────────────────────────────────────

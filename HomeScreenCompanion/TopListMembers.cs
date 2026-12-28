@@ -87,7 +87,7 @@ namespace HomeScreenCompanion
             if (ids == null) return null;
             var items = new List<BaseItem>();
             foreach (var id in ids)
-                if (Guid.TryParse(id, out var g) && libraryManager.GetItemById(g) is BaseItem item) items.Add(item);
+                if (Guid.TryParse(id, out var g) && ItemLookup.ByGuid(libraryManager, g) is BaseItem item) items.Add(item);
             return items;
         }
 
@@ -126,7 +126,9 @@ namespace HomeScreenCompanion
                 foreach (var item in items)
                 {
                     var id = item.Id.ToString("N");
-                    if (seen.Add(id)) ids.Add(id);
+                    if (!seen.Add(id)) continue;
+                    ids.Add(id);
+                    ItemLookup.Remember(item);
                 }
                 if (keepOld)
                     foreach (var id in ReadIds(file, json) ?? new List<string>())

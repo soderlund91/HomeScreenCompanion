@@ -433,9 +433,19 @@ namespace HomeScreenCompanion
                 // (TopListSyncTask.PlaceAddedRow restores it; the key is the tag, the same for both).
                 var again = (config.TopLists ?? new List<TopListHomeSection>())
                     .FirstOrDefault(t => string.Equals((t.TagName ?? "").Trim(), (r.TagName ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+                // The same list is back with the library it had (a restored backup): only rows it does
+                // not track go; its library, folder and titles are its own.
+                bool back = !string.IsNullOrEmpty(r.LibraryId) && (config.TopLists ?? new List<TopListHomeSection>())
+                    .Any(t => string.Equals((t.TagName ?? "").Trim(), (r.TagName ?? "").Trim(), StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(ContentTypeOf(t), r.ContentType, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(t.HomeSectionLibraryId, r.LibraryId, StringComparison.OrdinalIgnoreCase));
+                var trackedRows = new HashSet<string>((config.TopLists ?? new List<TopListHomeSection>())
+                    .SelectMany(t => t.HomeSectionTracked ?? new List<HomeSectionTracking>())
+                    .Select(t => HomeSectionSyncTask.NormId(t.UserId) + "|" + t.SectionId), StringComparer.OrdinalIgnoreCase);
                 foreach (var row in r.Rows ?? new List<HomeSectionTracking>())
                 {
                     if (string.IsNullOrEmpty(row.UserId) || string.IsNullOrEmpty(row.SectionId)) continue;
+                    if (trackedRows.Contains(HomeSectionSyncTask.NormId(row.UserId) + "|" + row.SectionId)) continue;
                     long uid;
                     try { uid = userManager.GetInternalId(row.UserId); } catch { continue; }   // user deleted since
                     if (again != null && Json != null)
@@ -447,6 +457,13 @@ namespace HomeScreenCompanion
                     }
                     try { userManager.DeleteHomeSections(uid, new[] { row.SectionId }, ct); rows++; }
                     catch (Exception ex) { failed = true; log.Warn($"Top-list '{r.TagName}': a home row could not be removed: {ex.Message}"); }
+                }
+
+                if (back)
+                {
+                    log.Debug($"  Top-list '{r.TagName}' is back in the settings: not removed");
+                    if (!failed) done.Add(r);
+                    continue;
                 }
 
                 var folder = Path.Combine(root, Sanitize(r.TagName));
@@ -536,7 +553,7 @@ namespace HomeScreenCompanion
                 foreach (var id in ids)
                 {
                     if (!Guid.TryParse(id, out var g)) continue;
-                    var item = libraryManager.GetItemById(g);
+                    var item = ItemLookup.ByGuid(libraryManager, g);
                     if (item is MediaBrowser.Controller.Entities.Movies.Movie) { if (libraries.Contains(item)) movies++; }
                     else if ((item as MediaBrowser.Controller.Entities.TV.Series
                         ?? (item as MediaBrowser.Controller.Entities.TV.Season)?.Series
@@ -627,7 +644,8 @@ namespace HomeScreenCompanion
             return setIds;
         }
 
-        private static string TitleOf(TopListHomeSection tl)
+        /// <summary>A list's title: its home row's, else its tag name (also when the row's title is hidden).</summary>
+        internal static string TitleOf(TopListHomeSection tl)
         {
             var name = Get(Parse(tl.HomeSectionSettings), "CustomName").Trim();
             return name.Length > 0 ? name : (tl.TagName ?? "Top-list").Trim();
@@ -636,12 +654,13 @@ namespace HomeScreenCompanion
         // Same options the Top-Lists tab uses (configPage.js executeTopListCreationSteps): a list
         // holds copies the plugin makes complete (nfo, images, and for movies the film's text,
         // media info and cast), so it needs no online metadata; HSC refreshes it after writing,
-        // so Emby does not watch its folder (see RankedCollections.UseHscLibraryOptions). A show
-        // list stays out of search, where every show would otherwise appear twice.
+        // so Emby does not watch its folder (see RankedCollections.UseHscLibraryOptions). A list
+        // (movies and shows) stays out of global search, where its copies would otherwise appear
+        // next to their titles.
         private static LibraryOptions LibraryOptionsFor(string folder, bool shows) => new LibraryOptions
         {
             PathInfos = new[] { new MediaPathInfo { Path = folder } },
-            ExcludeFromSearch = shows,
+            ExcludeFromSearch = true,
             EnableRealtimeMonitor = false,
             TypeOptions = (shows ? RankedCollections.ShowTypes : RankedCollections.MovieTypes).Select(t => new TypeOptions
             {

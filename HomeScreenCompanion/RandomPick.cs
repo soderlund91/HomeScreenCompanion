@@ -130,6 +130,10 @@ namespace HomeScreenCompanion
         /// How many of a source's pinned titles take places in this row's Max: the pinned titles fill
         /// the first rows with a Max, in the source's order. Rows with Max 0 take none.
         /// </summary>
+        internal static int PinnedShare(IList<TagConfig> rows, TagConfig row, IList<BaseItem> pinned) =>
+            PinnedShare(rows, row, pinned.Select(PopularityCounter.FilmKeys(pinned)).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+        // pinned: the number of pinned titles (a film's versions are one).
         internal static int PinnedShare(IList<TagConfig> rows, TagConfig row, int pinned)
         {
             int left = pinned;
@@ -148,7 +152,7 @@ namespace HomeScreenCompanion
             public List<BaseItem> Items = new List<BaseItem>();   // the pinned titles first, then the pick
             public int Picked;    // titles picked (or taken in order) from the source's own titles
             public int Pool;      // titles to pick from (pinned ones left out)
-            public int Pinned;    // pinned items this row added
+            public int Pinned;    // pinned titles this row added (a film's versions are one)
             public int Share;     // pinned places this row gave up in its Max
             public string Period = "";
             public bool Random;
@@ -188,7 +192,7 @@ namespace HomeScreenCompanion
                 r.Pool = rest.Count;
             }
             if (addPinned) r.Items.AddRange(pinned);
-            r.Pinned = addPinned ? pinned.Count : 0;
+            r.Pinned = addPinned ? pinned.Select(filmOf).Distinct(StringComparer.OrdinalIgnoreCase).Count() : 0;
             r.Items.AddRange(picks);
             r.Picked = picks.Select(filmOf).Distinct(StringComparer.OrdinalIgnoreCase).Count();
             return r;

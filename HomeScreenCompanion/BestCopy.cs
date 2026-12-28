@@ -12,7 +12,7 @@ namespace HomeScreenCompanion
     /// "Prioritize high quality" (PrioritizeHighQuality, Settings > Advanced Settings, off by
     /// default, owner 2026-11-24). A film can be in the library more than once: versions Emby merged,
     /// or separate items in different libraries (a 4K and a 1080p library). They are one film when
-    /// they share the IMDb id (else Emby's PresentationUniqueKey, HomeScreenCompanionTask.VersionKey).
+    /// they share the IMDb id (else Emby's PresentationUniqueKey, HomeScreenCompanionTask.VersionKey, FilmKey).
     /// Tags go on every copy. The places that hold one copy per film (a collection, a ranked
     /// collection, a playlist, a movie top-list) take the lowest id or the first one listed; with the
     /// setting on they take the best copy: the higher resolution, then Dolby Vision over HDR over
@@ -87,18 +87,30 @@ namespace HomeScreenCompanion
         }
 
         /// <summary>
-        /// Movie top-lists: each film's copies (in the order given) are replaced by its best copy at
-        /// the place of the first one; anything else stays where it is. Only with the setting on
-        /// (callers check Enabled); without it the list keeps its first copy, as before.
+        /// Movie top-lists: a film's copies (in the order given) become one title at the place of the
+        /// first one: that first copy, or with the setting on the best one. Anything else stays where
+        /// it is. Copies of one film: the same FilmKey, or merged by Emby (also with other titles or
+        /// ids: their list copies are versions of each other, so Emby would show one of the two and
+        /// leave a gap in the numbers).
         /// </summary>
         internal static List<BaseItem> OnePerFilm(List<BaseItem> items)
         {
+            var best = Enabled;
             var byKey = new Dictionary<string, List<BaseItem>>(StringComparer.OrdinalIgnoreCase);
+            var keys = new Dictionary<long, string>();
+            var merged = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var item in items)
             {
                 if (!(item is Movie)) continue;
-                var key = HomeScreenCompanionTask.VersionKey(item);
+                var key = HomeScreenCompanionTask.FilmKey(item);
                 if (key == null) continue;
+                var puk = item.PresentationUniqueKey;
+                if (!string.IsNullOrEmpty(puk) && puk.EndsWith("_", StringComparison.Ordinal))   // Emby's own merge key
+                {
+                    if (merged.TryGetValue(puk, out var first)) key = first;
+                    else merged[puk] = key;
+                }
+                keys[item.InternalId] = key;
                 if (!byKey.TryGetValue(key, out var list)) byKey[key] = list = new List<BaseItem>();
                 if (!list.Any(l => l.InternalId == item.InternalId)) list.Add(item);
             }
@@ -106,10 +118,9 @@ namespace HomeScreenCompanion
             var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in items)
             {
-                var key = item is Movie ? HomeScreenCompanionTask.VersionKey(item) : null;
-                if (key == null) { result.Add(item); continue; }
+                if (!keys.TryGetValue(item.InternalId, out var key)) { result.Add(item); continue; }
                 if (!done.Add(key)) continue;
-                result.Add(Pick(byKey[key], true));
+                result.Add(best ? Pick(byKey[key], true) : byKey[key][0]);
             }
             return result;
         }
@@ -135,6 +146,61 @@ namespace HomeScreenCompanion
                 return true;
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return false; }
+        }
+
+        private static readonly object LinkLock = new object();
+
+        /// <summary>
+        /// Makes HSC's copies versions of their film (a copy that is one already is left alone, one of
+        /// another film leaves that first). Every merge goes through here: Emby finds an item's other
+        /// versions by the version key of the object it is given, and a full sync works on objects read
+        /// when it started. A film on two new lists was merged with the first copy, and then, from its
+        /// old object, with the second: the film's own other versions (4K, 1080p) stayed with the first,
+        /// so the film came apart in Emby for good (2026-12-28). So: one merge at a time, items read
+        /// again just before it, and the new key set on the caller's objects, which may be saved later.
+        /// Returns how many writes it made.
+        /// </summary>
+        internal static int Link(BaseItem target, IReadOnlyList<BaseItem> copies, ILibraryManager libraryManager, string kind)
+        {
+            lock (LinkLock)
+            {
+                int writes = 0;
+                var film = Fresh(target, libraryManager);
+                var parts = new List<BaseItem> { film };
+                foreach (var c in copies)
+                {
+                    if (c.InternalId == target.InternalId) continue;
+                    var copy = Fresh(c, libraryManager);
+                    bool detached = DetachFromOtherFilm(copy, film, libraryManager);
+                    if (detached) writes++;
+                    if (detached || !TopListCopies.IsMerged(copy, film)) parts.Add(copy);
+                }
+                if (parts.Count > 1)
+                {
+                    GentleMode.Timed(kind, () => libraryManager.MergeItems(parts.ToArray()));
+                    writes += parts.Count;
+                }
+                KeepVersionKey(target, libraryManager);
+                foreach (var c in copies) KeepVersionKey(c, libraryManager);
+                return writes;
+            }
+        }
+
+        private static BaseItem Fresh(BaseItem item, ILibraryManager libraryManager) => libraryManager.GetItemById(item.InternalId) ?? item;
+
+        /// <summary>
+        /// Before an item that was read a while ago is saved: the version key it has now, or the save
+        /// would take it out of a merge made since.
+        /// </summary>
+        internal static void KeepVersionKey(BaseItem item, ILibraryManager libraryManager)
+        {
+            if (!(item is Movie)) return;
+            try
+            {
+                var now = libraryManager.GetItemById(item.InternalId)?.PresentationUniqueKey;
+                if (!string.IsNullOrEmpty(now) && now != item.PresentationUniqueKey) item.PresentationUniqueKey = now;
+            }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
 
         /// <summary>The copy is a version of a film other than the target's (see DetachFromOtherFilm), without changing anything.</summary>

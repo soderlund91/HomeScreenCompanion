@@ -547,6 +547,8 @@ namespace HomeScreenCompanion
                 var local = InLibrary(t);
                 if (local.Count == 0)
                 {
+                    // A TMDb id alone, of no known type, can be a film or an unrelated show: never taken as a film (PR #35).
+                    if (t.Type == null && t.Imdb.Length == 0 && t.Tmdb.Length > 0) continue;
                     if (t.Type == "show") shows.Add((t, new List<Series>()));
                     else result.Movies.Add(new MissingMovie { Name = t.Name, Year = t.Year, Imdb = t.Imdb, Tmdb = t.Tmdb, Lists = t.Lists, Places = t.Places.ToList() });
                     continue;

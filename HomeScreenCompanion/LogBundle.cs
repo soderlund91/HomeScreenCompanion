@@ -411,11 +411,13 @@ namespace HomeScreenCompanion
                 {
                     var files = Directory.GetFiles(folder);
                     var dirs = Directory.GetDirectories(folder);
-                    d.Line($"    folder: {RunLog.Plural(files.Count(f => f.EndsWith(".strm", StringComparison.OrdinalIgnoreCase)), ".strm file")}, {RunLog.Plural(files.Length, "file")} in all, {RunLog.Plural(dirs.Length, "folder")}");
-                    foreach (var f in files.Where(f => f.EndsWith(".strm", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                    bool Strm(string f) => f.EndsWith(".strm", StringComparison.OrdinalIgnoreCase);
+                    d.Line($"    folder: {RunLog.Plural(files.Count(Strm), ".strm file")}, {RunLog.Plural(files.Length, "file")} in all, {RunLog.Plural(dirs.Length, "folder")}");
+                    foreach (var f in files.Where(Strm).OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
                         d.Line("      " + Path.GetFileName(f));
+                    // A movie's folder holds its copy ("4K - top-list.strm"), a show's its season folders.
                     foreach (var dir in dirs.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                        d.Line("      " + Path.GetFileName(dir) + "/");
+                        d.Line("      " + Path.GetFileName(dir) + "/" + string.Join(", ", Directory.GetFiles(dir).Where(Strm).Select(Path.GetFileName)));
                 }
                 else d.Line("    folder: none");
                 d.Blank();

@@ -74,6 +74,16 @@ namespace HomeScreenCompanion
         // rating set on a copy to the original. On by default, also for existing users (a bug fix
         // that can be switched off, like TopListOmitGenresAndStudios). Advanced.
         public bool TopListShowsOutOfFavorites { get; set; } = true;
+        // A movie top-list's copies are merged with their films as versions, so a film shows once.
+        // Off: the copies are left on their own (existing ones are unlinked at the next sync), so a
+        // version list shows only the real files, and the film shows twice in Favorites, on genre
+        // pages and in views of all movies. Ranked collections are not affected. On by default
+        // (owner, 2026-12-27). Advanced.
+        public bool MergeTopListMovies { get; set; } = true;
+        // What such a copy is called in Emby's version list, as a template: "{quality} - top-list"
+        // (TopListVersionName). Empty (default, owner 2026-12-28) = "Title (Year)", as in 4.10.0.0 and
+        // before, with its files where they were: an update changes nothing. Advanced.
+        public string TopListVersionName { get; set; } = "";
         // Settings > Features: show the Copy / Paste buttons and the Import collection button.
         public bool ShowCopyPasteButtons { get; set; } = false;
         public bool ShowImportCollectionButton { get; set; } = false;
@@ -84,6 +94,15 @@ namespace HomeScreenCompanion
         // (LiveTvRecordings), neither picked nor counted as taste. Off by default (owner, 2026-11-30,
         // instead of PR #54): a recording folder can be a whole movie or show library.
         public bool HideLiveTvRecordings { get; set; } = false;
+        // Settings > Home screen > Schedule status: the title of a tag row outside its schedule.
+        // "Mark" (default, as before) puts "[INACTIVE] " in front; "Keep" leaves the title as it
+        // is, so it never changes (Emby's apps keep row titles until restarted, Apple TV report
+        // 2026-12). Anything else counts as "Mark" (HomeScreenCompanionTask.MarksInactive).
+        public string InactiveRowTitle { get; set; } = "Mark";
+        // Settings > User groups (owner, 2026-12-21): saved sets of Emby users (Family, Kids …). Only the
+        // page reads them: a group's link in a user list ticks its users. Nothing remembers the group,
+        // so changing one later changes no source, run or profile. Empty = nothing new shows.
+        public List<UserGroup> UserGroups { get; set; } = new List<UserGroup>();
         // The Missing tab's export: shows in the library that lack episodes go into downloads and the
         // kept file too; "Keep the list in a file" writes it to MissingExportFolder ("" = the plugin's
         // own folder) as JSON and / or CSV (MissingTitlesExport).
@@ -235,6 +254,14 @@ namespace HomeScreenCompanion
         // the set is saved new or changed (RowShuffle.Saved); the page never sets it.
         public string StartDate { get; set; } = "";
         public List<string> Rows { get; set; } = new List<string>();
+    }
+
+    // One user group (Settings > User groups): a name and the Emby user ids in it. A shortcut for the
+    // page's user lists only; no run reads it.
+    public class UserGroup
+    {
+        public string Name { get; set; } = "";
+        public List<string> UserIds { get; set; } = new List<string>();
     }
 
     public class TagConfig

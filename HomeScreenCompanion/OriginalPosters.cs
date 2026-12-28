@@ -281,13 +281,8 @@ namespace HomeScreenCompanion
                     if (config.OrigPostersSeries) items.Add((title, "Series"));
                     if (config.OrigPostersSeasons || config.OrigPostersEpisodes)
                     {
-                        var children = libraryManager.GetItemList(new InternalItemsQuery
-                        {
-                            AncestorIds = new[] { title.InternalId },
-                            IncludeItemTypes = new[] { "Season", "Episode" },
-                            Recursive = true,
-                            IsVirtualItem = false
-                        }).Where(c => !ShowTopList.IsCopy(c) && !excluded.Contains(c.Id.ToString("N")));
+                        var children = ShowTopList.ItemsBelow(libraryManager, title)
+                            .Where(c => !c.IsVirtualItem && !ShowTopList.IsCopy(c) && !excluded.Contains(c.Id.ToString("N")));
                         foreach (var c in children)
                         {
                             if (c is Season && config.OrigPostersSeasons) items.Add((c, "Season"));
@@ -343,7 +338,7 @@ namespace HomeScreenCompanion
                 foreach (var a in applied.Values.Where(a => !touched.ContainsKey(a.ItemId)).ToList())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var item = libraryManager.GetItemById(Guid.ParseExact(a.ItemId, "N"));
+                    var item = ItemLookup.ByGuid(libraryManager, Guid.ParseExact(a.ItemId, "N"));
                     if (item == null && dry) continue;
                     if (item == null) { DropBackup(a); applied.TryRemove(a.ItemId, out _); continue; }
                     if (excluded.Contains(a.ItemId) || excluded.Contains(a.SeriesId)) continue;   // restored by the user already handles it
@@ -615,7 +610,7 @@ namespace HomeScreenCompanion
                 if (!byTitle.TryGetValue(titleId, out var t))
                 {
                     if (!titles.TryGetValue(titleId, out var item))
-                        item = titles[titleId] = (Guid.TryParseExact(titleId, "N", out var g) ? libraryManager.GetItemById(g) : null)!;
+                        item = titles[titleId] = (Guid.TryParseExact(titleId, "N", out var g) ? ItemLookup.ByGuid(libraryManager, g) : null)!;
                     if (item == null) continue;
                     t = byTitle[titleId] = new StatusTitle
                     {
@@ -631,7 +626,7 @@ namespace HomeScreenCompanion
             result.Titles = byTitle.Values.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             foreach (var id in state.Excluded)
             {
-                var item = Guid.TryParseExact(id, "N", out var g) ? libraryManager.GetItemById(g) : null;
+                var item = Guid.TryParseExact(id, "N", out var g) ? ItemLookup.ByGuid(libraryManager, g) : null;
                 if (item == null) continue;
                 result.Excluded.Add(new StatusTitle
                 {
@@ -671,7 +666,7 @@ namespace HomeScreenCompanion
                 foreach (var a in state.Applied)
                 {
                     if (only != null && !only.Contains(a.ItemId) && !only.Contains(a.SeriesId)) { keep.Add(a); continue; }
-                    var item = Guid.TryParseExact(a.ItemId, "N", out var g) ? libraryManager.GetItemById(g) : null;
+                    var item = Guid.TryParseExact(a.ItemId, "N", out var g) ? ItemLookup.ByGuid(libraryManager, g) : null;
                     if (item == null) { DropBackup(a); continue; }
                     try
                     {

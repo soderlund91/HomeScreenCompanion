@@ -525,6 +525,8 @@ namespace HomeScreenCompanion
     {
         public string TagName { get; set; } = "";
         public int MaxItems { get; set; } = 0;
+        // The home row title (for {list} in a copy's version name).
+        public string Title { get; set; } = "";
         public string BadgeStyle { get; set; } = "neutral";
         public string ContentType { get; set; } = "Movies";
         public string BadgeOptions { get; set; } = "";
@@ -537,6 +539,21 @@ namespace HomeScreenCompanion
         public string FolderPath { get; set; } = "";
         public string Message { get; set; } = "";
         public int FilesCreated { get; set; }
+    }
+
+    // What a version name template gives (Settings > Advanced Settings > Top-lists): for a film Emby
+    // has read, for one it has not, and the words in braces that are not a variable.
+    [Route("/HomeScreenCompanion/TopList/VersionName", "GET")]
+    [Authenticated(Roles = "Admin")]
+    public class TopListVersionNameRequest : IReturn<TopListVersionNameResponse>
+    {
+        public string Template { get; set; } = "";
+    }
+    public class TopListVersionNameResponse
+    {
+        public string Known { get; set; } = "";
+        public string Unknown { get; set; } = "";
+        public List<string> NotVariables { get; set; } = new List<string>();
     }
 
     [Route("/HomeScreenCompanion/TopList/List", "GET")]
@@ -673,6 +690,10 @@ namespace HomeScreenCompanion
         public string Name { get; set; } = "";
         public int? ProductionYear { get; set; }
         public string Type { get; set; } = "";
+        public List<string> VersionIds { get; set; } = new List<string>();   // the hit and its merged versions
+        // Only on a title that shows more than once (not merged), so the hits can be told apart.
+        public string Library { get; set; } = "";
+        public string Resolution { get; set; } = "";
     }
     public class SearchTitlesResponse
     {
@@ -769,6 +790,8 @@ namespace HomeScreenCompanion
     {
         public string ListName { get; set; } = "";
         public List<ManualTopListItem> Items { get; set; } = new List<ManualTopListItem>();
+        // The home row title (for {list} in a copy's version name).
+        public string Title { get; set; } = "";
         public string BadgeStyle { get; set; } = "neutral";
         public string ContentType { get; set; } = "Movies";
         public string BadgeOptions { get; set; } = "";
@@ -834,6 +857,10 @@ namespace HomeScreenCompanion
         public bool? TopListOmitGenresAndStudios { get; set; }
         // Null in backups made before the setting: the current setting is kept.
         public bool? TopListShowsOutOfFavorites { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public bool? MergeTopListMovies { get; set; }
+        // Null in backups made before the setting: the current setting is kept.
+        public string? TopListVersionName { get; set; }
         public bool ShowCopyPasteButtons { get; set; }
         public bool ShowImportCollectionButton { get; set; }
         public bool RankedCollectionsEnabled { get; set; }
@@ -860,6 +887,10 @@ namespace HomeScreenCompanion
         public int? AiMaxItems { get; set; }
         // Null in backups made before it (2026-11-30): the current country is kept.
         public string? TmdbCountry { get; set; }
+        // Null in backups made before it (2026-12-21): the current setting is kept.
+        public string? InactiveRowTitle { get; set; }
+        // Null in backups made before User groups (2026-12-21): the current groups are kept.
+        public List<UserGroup>? UserGroups { get; set; }
     }
 
     public class BackupApiKeys
@@ -933,6 +964,8 @@ namespace HomeScreenCompanion
         public List<string> Applied { get; set; } = new List<string>();
         public List<string> Warnings { get; set; } = new List<string>();
         public List<TopListLibraryInfo> TopListsNeedingLibrary { get; set; } = new List<TopListLibraryInfo>();
+        /// <summary>Dry run is on after the restore: the sync the page starts only simulates.</summary>
+        public bool DryRun { get; set; }
     }
 
     // Top-lists whose Emby library could not be found after an import. The UI can run the
@@ -1352,6 +1385,9 @@ public class HomeScreenCompanionService : IService
 
                 if (items == null || items.Count == 0)
                 {
+                    // Nothing to check in the URL or the keys: the link itself cannot be read.
+                    if (fetcher.LastError == ListFetcher.MdblistSearchLink)
+                        return new TestUrlResponse { Success = false, Message = "This link is a search on MDBList, not a list, so the plugin cannot read it. Open the search on MDBList, save it as a dynamic list with Create List, and use that list's address (mdblist.com/lists/…) here." };
                     return new TestUrlResponse { Success = false, Message = fetcher.LastError != null
                         ? $"No items found ({fetcher.LastError}). Check URL and API Keys."
                         : "No items found. Check URL and API Keys." };
@@ -2168,12 +2204,11 @@ public class HomeScreenCompanionService : IService
                 if (config == null)
                     return new HscApplyTagHomeSectionsResponse { Success = false, Message = "Plugin configuration not available." };
 
-                var tc = config.Tags?.FirstOrDefault(t =>
-                    string.Equals(t.Name, request.TagName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(t.Tag,  request.TagName, StringComparison.OrdinalIgnoreCase));
+                // By the source's GroupKey (the page sends it), so a name that is another source's tag is not mixed up.
+                var tc = HomeScreenCompanionTask.FindEntry(config.Tags, request.TagName);
 
                 if (tc == null)
-                    return new HscApplyTagHomeSectionsResponse { Success = false, Message = $"Tag '{request.TagName}' not found." };
+                    return new HscApplyTagHomeSectionsResponse { Success = false, Message = $"Tag '{HomeScreenCompanionTask.EntryLabel(request.TagName)}' not found." };
 
                 if (!SourceTopLists.PlainRow(tc))
                     return new HscApplyTagHomeSectionsResponse { Success = true, Message = "Home section not enabled for this tag." };
@@ -2184,8 +2219,8 @@ public class HomeScreenCompanionService : IService
                 {
                     var rotTask = HomeScreenCompanionTask.Instance;
                     if (rotTask == null || config.DryRunMode || !RotatingRow.Due(tc, _jsonSerializer)) return new HscApplyTagHomeSectionsResponse { Success = true, Message = "Nothing to apply now." };
-                    var rotName = !string.IsNullOrWhiteSpace(tc.Name) ? tc.Name : tc.Tag;
-                    _ = System.Threading.Tasks.Task.Run(() => rotTask.RunSingleEntryAsync(rotName, CancellationToken.None));
+                    var rotKey = HomeScreenCompanionTask.GroupKey(tc);
+                    _ = System.Threading.Tasks.Task.Run(() => rotTask.RunSingleEntryAsync(rotKey, CancellationToken.None));
                     return new HscApplyTagHomeSectionsResponse { Success = true, Message = "Rotating row: Run Group started." };
                 }
 
@@ -2207,8 +2242,9 @@ public class HomeScreenCompanionService : IService
                 if (!settingsDict.ContainsKey("SectionType"))
                     settingsDict["SectionType"] = HomeScreenCompanionTask.DefaultSectionType(tc);
                 // An empty title would clear the row's name in Emby, and a tag row outside its
-                // schedule keeps its "[INACTIVE]" title.
-                HomeScreenCompanionTask.ApplyRowTitle(settingsDict, tc, _jsonSerializer);
+                // schedule keeps its "[INACTIVE]" title (with Schedule status "Mark"); one that still has
+                // its titles gets it from the run that takes them out.
+                HomeScreenCompanionTask.ApplyRowTitle(settingsDict, tc, _jsonSerializer, config, _libraryManager);
                 // Playlist rows keep each user's own playlist (ParentId is left as it is).
                 HomeScreenCompanionTask.NormalizePlaylistSectionSettings(settingsDict);
 
@@ -2982,14 +3018,6 @@ public class HomeScreenCompanionService : IService
                 }
                 ShowTopList.ClearShowFolder(folderPath);
 
-                // Remove stale files from a previous run
-                foreach (var f in Directory.GetFiles(folderPath, "*.strm"))
-                    File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.nfo"))
-                    File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.jpg"))
-                    File.Delete(f);
-
                 // Write one .strm file per movie of the source's list (TopListMembers), or before its
                 // first run since 4.5 per movie that carries this tag. Top-list copies are skipped:
                 // one carrying the tag would otherwise become a .strm pointing at a .strm.
@@ -3021,22 +3049,32 @@ public class HomeScreenCompanionService : IService
 
                 // First pass: deduplicate and preserve query order. A film in the chosen libraries more
                 // than once: its first copy, or with "Prioritize high quality" its best (as the runs do).
-                if (BestCopy.Enabled) items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
+                items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
+                var listName = ListTitle(request.Title, request.TagName);
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                var chosenFilms = new List<(string Folder, BaseItem Film)>();
                 foreach (var item in items)
                 {
+                    if (request.MaxItems > 0 && chosenFilms.Count >= request.MaxItems) break;
                     if (string.IsNullOrEmpty(item.Path)) continue;
-                    var baseName = SanitizeFolderName(item.Name);
-                    if (item.ProductionYear.HasValue && item.ProductionYear > 0)
-                        baseName += $" ({item.ProductionYear})";
-                    if (!seenKeys.Add(baseName)) continue;
-                    selected.Add((baseName, item.Path, item));
+                    var filmFolder = TopListFiles.FolderName(item);
+                    if (!seenKeys.Add(filmFolder)) continue;
+                    chosenFilms.Add((filmFolder, item));
                 }
+                var places = TopListFiles.Places(folderPath, listName, chosenFilms);
+                var selected = chosenFilms.Select(c => (Files: places[c.Folder], Item: c.Film)).ToList();   // Files: path without extension
 
-                // Apply max-items limit before writing
-                if (request.MaxItems > 0 && selected.Count > request.MaxItems)
-                    selected = selected.Take(request.MaxItems).ToList();
+                // The files of a previous run go: the ones of the copies still on the list are written
+                // again below. What a user downloaded to a copy follows a new name.
+                foreach (var kv in places) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
+                TopListFiles.CleanUp(folderPath, places.Values);
+                foreach (var entry in selected)
+                {
+                    // A film that is new on the list has no folder yet, and File.Delete fails without one.
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
+                    foreach (var suffix in new[] { ".strm", ".nfo", ".jpg", "-thumb.jpg" })
+                        File.Delete(entry.Files + suffix);
+                }
 
                 // Second pass: write .strm, .nfo and ranked poster
                 int digits = Math.Max(2, selected.Count.ToString().Length);
@@ -3052,12 +3090,11 @@ public class HomeScreenCompanionService : IService
                 {
                     count++;
                     var sortPrefix = count.ToString().PadLeft(digits, '0');
-                    var fileName = entry.BaseName;
-                    File.WriteAllText(Path.Combine(folderPath, fileName + ".nfo"), BuildTopListNfo(entry.Item, sortPrefix));
-                    WriteRankedImages(entry.Item, count, Path.Combine(folderPath, fileName), look, tempDir, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
+                    File.WriteAllText(entry.Files + ".nfo", BuildTopListNfo(entry.Item, sortPrefix));
+                    WriteRankedImages(entry.Item, count, entry.Files, look, tempDir, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
                     // .strm last: the folder is a watched library, and Emby creates the item the
                     // moment it sees the .strm — the nfo and badged images must already be there.
-                    File.WriteAllText(Path.Combine(folderPath, fileName + ".strm"), entry.FilePath);
+                    File.WriteAllText(entry.Files + ".strm", entry.Item.Path);
                 }
                 }
                 finally { try { Directory.Delete(tempDir, true); } catch { } }
@@ -3115,6 +3152,9 @@ public class HomeScreenCompanionService : IService
         }
 
         // Copies are dropped before the limit, page by page in Emby's search order, so 20 real titles still show.
+        // A film's merged versions are one hit (owner 2026-12-17): the source tags them all
+        // (TitleRefs.WithVersions). A title that still shows more than once (not merged: another library
+        // or file) gets its libraries and resolutions, so the hits can be told apart.
         public object Get(SearchTitlesRequest request)
         {
             const int Wanted = 20, Page = 50;
@@ -3123,7 +3163,9 @@ public class HomeScreenCompanionService : IService
             if (term.Length == 0) return response;
             try
             {
-                for (int start = 0; response.Items.Count < Wanted; start += Page)
+                var hits = new List<List<BaseItem>>();   // each hit: the item Emby found first, then its versions
+                var seen = new HashSet<long>();
+                for (int start = 0; hits.Count < Wanted; start += Page)
                 {
                     var page = _libraryManager.GetItemList(new InternalItemsQuery
                     {
@@ -3133,19 +3175,85 @@ public class HomeScreenCompanionService : IService
                         StartIndex = start,
                         Limit = Page
                     });
-                    foreach (var i in page.Where(TopListCollectionMirror.IsOriginal).Take(Wanted - response.Items.Count))
-                        response.Items.Add(new SearchTitleItem
-                        {
-                            Id = i.InternalId.ToString(),
-                            Name = i.Name ?? "",
-                            ProductionYear = i.ProductionYear,
-                            Type = i.GetType().Name
-                        });
+                    foreach (var i in page.Where(TopListCollectionMirror.IsOriginal))
+                    {
+                        if (hits.Count >= Wanted) break;
+                        if (seen.Contains(i.InternalId)) continue;
+                        var versions = TitleRefs.WithVersions(i);
+                        foreach (var v in versions) seen.Add(v.InternalId);
+                        hits.Add(versions);
+                    }
                     if (page.Length < Page) break;
+                }
+
+                string Key(BaseItem i) => i.GetType().Name + "|" + (i.Name ?? "").Trim().ToLowerInvariant() + "|" + i.ProductionYear;
+                var twice = new HashSet<string>(hits.GroupBy(h => Key(h[0])).Where(g => g.Count() > 1).Select(g => g.Key));
+                foreach (var h in hits)
+                {
+                    var i = h[0];
+                    var hit = new SearchTitleItem
+                    {
+                        Id = i.InternalId.ToString(),
+                        Name = i.Name ?? "",
+                        ProductionYear = i.ProductionYear,
+                        Type = i.GetType().Name,
+                        VersionIds = h.Select(v => v.InternalId.ToString()).ToList()
+                    };
+                    if (twice.Contains(Key(i)))
+                    {
+                        hit.Library = string.Join(", ", h.SelectMany(LibraryNames).Distinct(StringComparer.OrdinalIgnoreCase));
+                        hit.Resolution = string.Join(", ", h.Select(ResolutionWord).Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                        // Not probed (a .strm file, a new file): the file name tells them apart instead.
+                        if (hit.Resolution.Length == 0)
+                            hit.Resolution = string.Join(", ", h.Select(v => SafeFileName(v.Path)).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase));
+                    }
+                    response.Items.Add(hit);
                 }
             }
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return response;
+        }
+
+        private static string SafeFileName(string? path)
+        {
+            try { return string.IsNullOrEmpty(path) ? "" : System.IO.Path.GetFileNameWithoutExtension(path) ?? ""; }
+            catch { return ""; }
+        }
+
+        private IEnumerable<string> LibraryNames(BaseItem item)
+        {
+            try { return _libraryManager.GetCollectionFolders(item).Select(f => f.Name ?? "").Where(n => n.Length > 0).ToList(); }
+            catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return Enumerable.Empty<string>(); }
+        }
+
+        // The resolution Emby shows for a file ("4K", "1080p"): the first word of the main video
+        // stream's DisplayTitle (the default stream, else the first), as ExtractMediaInfo reads it.
+        private static string ResolutionWord(BaseItem item)
+        {
+            string label = "";
+            bool fromDefault = false;
+            try
+            {
+                dynamic d = item;
+                System.Collections.IEnumerable? streams = null;
+                try { streams = d.GetMediaStreams(); } catch { }
+                if (streams == null) return "";
+                foreach (dynamic s in streams)
+                {
+                    try
+                    {
+                        if (!string.Equals(s.Type?.ToString() ?? "", "Video", StringComparison.OrdinalIgnoreCase)) continue;
+                        bool isDefault = false;
+                        try { isDefault = (bool)s.IsDefault; } catch { }
+                        if (label.Length == 0 || (isDefault && !fromDefault)) { label = s.DisplayTitle?.ToString() ?? ""; fromDefault = isDefault; }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            label = label.Trim();
+            int space = label.IndexOf(' ');
+            return space < 0 ? label : label.Substring(0, space);
         }
 
         public object Get(ResolveTitlesRequest request)
@@ -3226,6 +3334,7 @@ public class HomeScreenCompanionService : IService
                 _libraryManager, _jsonSerializer, _httpClient, _providerManager, _fileSystem, m => _logger.Info(m),
                 ranked => TopListHistory.Update(listName, ranked, look, _jsonSerializer, _libraryManager, _userManager, _userDataManager, m => _logger.Warn(m)));
             ShowTopList.ApplyIndexed(folderPath, _libraryManager, _jsonSerializer);
+            try { ShowCopyStatus.Reconcile(new[] { folderPath }); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
             return written;
         }
 
@@ -3529,6 +3638,16 @@ public class HomeScreenCompanionService : IService
             }
         }
 
+        // The title the page is saving a list with, as SourceTopLists.TitleOf reads it afterwards.
+        private static string ListTitle(string? title, string? tagName) =>
+            string.IsNullOrWhiteSpace(title) ? (tagName ?? "").Trim() : title!.Trim();
+
+        public object Get(TopListVersionNameRequest request)
+        {
+            var (known, unknown) = TopListVersionName.Preview(request.Template ?? "");
+            return new TopListVersionNameResponse { Known = known, Unknown = unknown, NotVariables = TopListVersionName.Unknown(request.Template ?? "") };
+        }
+
         public object Post(PrepareManualTopListFolderRequest request)
         {
             try
@@ -3550,21 +3669,18 @@ public class HomeScreenCompanionService : IService
                 }
                 ShowTopList.ClearShowFolder(folderPath);
 
-                foreach (var f in Directory.GetFiles(folderPath, "*.strm")) File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.nfo"))  File.Delete(f);
-                foreach (var f in Directory.GetFiles(folderPath, "*.jpg"))  File.Delete(f);
-
                 var items    = request.Items ?? new List<ManualTopListItem>();
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                var chosenFilms = new List<(string Folder, BaseItem Film)>();
                 var strmToOriginal = new Dictionary<string, BaseItem>(StringComparer.OrdinalIgnoreCase);
 
+                var listName = ListTitle(request.Title, request.ListName);
                 Dictionary<string, BaseItem>? imdbLookup = null;
                 foreach (var entry in items)
                 {
                     BaseItem? mediaItem = null;
                     if (Guid.TryParse(entry.ItemId, out var guid))
-                        mediaItem = _libraryManager.GetItemById(guid);
+                        mediaItem = ItemLookup.ByGuid(_libraryManager, guid);
                     // Fallback for restored backups: ItemIds are server-specific, IMDb ids are not.
                     if ((mediaItem == null || string.IsNullOrEmpty(mediaItem.Path)) && !string.IsNullOrWhiteSpace(entry.ImdbId))
                     {
@@ -3572,12 +3688,24 @@ public class HomeScreenCompanionService : IService
                         imdbLookup.TryGetValue(entry.ImdbId.Trim(), out mediaItem);
                     }
                     if (mediaItem == null || string.IsNullOrEmpty(mediaItem.Path)) continue;
-                    var baseName = SanitizeFolderName(mediaItem.Name);
-                    if (mediaItem.ProductionYear.HasValue && mediaItem.ProductionYear > 0)
-                        baseName += $" ({mediaItem.ProductionYear})";
-                    if (!seenKeys.Add(baseName)) continue;
-                    selected.Add((baseName, mediaItem.Path, mediaItem));
-                    strmToOriginal[Path.Combine(folderPath, baseName + ".strm")] = mediaItem;
+                    var filmFolder = TopListFiles.FolderName(mediaItem);
+                    if (!seenKeys.Add(filmFolder)) continue;
+                    chosenFilms.Add((filmFolder, mediaItem));
+                }
+                var places = TopListFiles.Places(folderPath, listName, chosenFilms);
+                var selected = chosenFilms.Select(c => (Files: places[c.Folder], Item: c.Film)).ToList();   // Files: path without extension
+                foreach (var entry in selected) strmToOriginal[entry.Files + ".strm"] = entry.Item;
+
+                // The files of a previous run go: the ones of the copies still on the list are written
+                // again below. What a user downloaded to a copy follows a new name.
+                foreach (var kv in places) TopListFiles.MoveOld(folderPath, kv.Key, kv.Value, strmToo: false);
+                TopListFiles.CleanUp(folderPath, places.Values);
+                foreach (var entry in selected)
+                {
+                    // A film that is new on the list has no folder yet, and File.Delete fails without one.
+                    Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
+                    foreach (var suffix in new[] { ".strm", ".nfo", ".jpg", "-thumb.jpg" })
+                        File.Delete(entry.Files + suffix);
                 }
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
@@ -3593,10 +3721,10 @@ public class HomeScreenCompanionService : IService
                 {
                     count++;
                     var sortPrefix = count.ToString().PadLeft(digits, '0');
-                    File.WriteAllText(Path.Combine(folderPath, entry.BaseName + ".nfo"), BuildTopListNfo(entry.Item, sortPrefix));
-                    WriteRankedImages(entry.Item, count, Path.Combine(folderPath, entry.BaseName), look, tempDir2, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
+                    File.WriteAllText(entry.Files + ".nfo", BuildTopListNfo(entry.Item, sortPrefix));
+                    WriteRankedImages(entry.Item, count, entry.Files, look, tempDir2, rankExtras.TryGetValue(entry.Item.Id, out var rx) ? rx : null);
                     // .strm last — see PrepareTopListFolderRequest handler.
-                    File.WriteAllText(Path.Combine(folderPath, entry.BaseName + ".strm"), entry.FilePath);
+                    File.WriteAllText(entry.Files + ".strm", entry.Item.Path);
                 }
                 }
                 finally { try { Directory.Delete(tempDir2, true); } catch { } }
@@ -3618,7 +3746,7 @@ public class HomeScreenCompanionService : IService
                 {
                     var sortPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                     for (int si = 0; si < selected.Count; si++)
-                        sortPaths[Path.Combine(folderPath, selected[si].BaseName + ".strm")]
+                        sortPaths[selected[si].Files + ".strm"]
                             = (si + 1).ToString().PadLeft(digits, '0');
 
                     var libItems = _libraryManager.GetItemList(new InternalItemsQuery
@@ -3642,7 +3770,7 @@ public class HomeScreenCompanionService : IService
                         {
                             // Not in the list (any more): only its rank and badged images.
                             if (newSort != null) li.SortName = newSort;
-                            ApplyRankedImages(li, folderPath);
+                            ApplyRankedImages(li, Path.GetDirectoryName(li.Path) ?? folderPath);
                             try { _libraryManager.UpdateItem(li, li.Parent, ItemUpdateType.MetadataEdit, null); }
                             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
                             continue;
@@ -3873,7 +4001,7 @@ public class HomeScreenCompanionService : IService
                         folderNames.Add(name);
                         movieCounts[name.ToLowerInvariant()] = ShowTopList.IsShowFolder(dir)
                             ? ShowTopList.ReadManifest(dir, _jsonSerializer).Count
-                            : Directory.GetFiles(dir, "*.strm").Length;
+                            : TopListFiles.Strms(dir).Length;
                     }
                 }
 
@@ -4217,6 +4345,8 @@ public class HomeScreenCompanionService : IService
                     TopListMirrorCollections  = config.TopListMirrorCollections,
                     TopListOmitGenresAndStudios = config.TopListOmitGenresAndStudios,
                     TopListShowsOutOfFavorites = config.TopListShowsOutOfFavorites,
+                    MergeTopListMovies        = config.MergeTopListMovies,
+                    TopListVersionName        = config.TopListVersionName ?? "",
                     ShowCopyPasteButtons      = config.ShowCopyPasteButtons,
                     ShowImportCollectionButton = config.ShowImportCollectionButton,
                     RankedCollectionsEnabled  = config.RankedCollectionsEnabled,
@@ -4236,7 +4366,10 @@ public class HomeScreenCompanionService : IService
                     TmdbMaxItems              = config.TmdbMaxItems,
                     JsonMaxItems              = config.JsonMaxItems,
                     AiMaxItems                = config.AiMaxItems,
-                    TmdbCountry               = config.TmdbCountry ?? ""
+                    TmdbCountry               = config.TmdbCountry ?? "",
+                    InactiveRowTitle          = config.InactiveRowTitle ?? "Mark",
+                    UserGroups                = (config.UserGroups ?? new List<UserGroup>()).Where(g => g != null)
+                        .Select(g => new UserGroup { Name = g.Name ?? "", UserIds = (g.UserIds ?? new List<string>()).ToList() }).ToList()
                 };
                 file.Sections.Add("Settings");
             }
@@ -4338,6 +4471,14 @@ public class HomeScreenCompanionService : IService
                 var plugin = Plugin.Instance;
                 if (plugin == null)
                     return Fail(response, "Plugin not initialized.");
+                // A run works on the settings it started with, and the restore changes that very object:
+                // not while a run is busy. Holding the gate keeps a run from starting mid-restore.
+                using var gate = RunGate.TryEnter("Restore");
+                if (gate == null || HomeScreenCompanionTask.IsRunning || HomeSectionSyncTask.IsRunning || TopListSyncTask.IsRunning)
+                {
+                    var holder = RunGate.Holder;
+                    return Fail(response, $"{(string.IsNullOrEmpty(holder) || holder == "Restore" ? "A sync" : holder)} is running. Restore when it has finished.");
+                }
                 var config = plugin.Configuration;
                 // The sources as they were before the restore (they may be replaced first): the source
                 // a list that leaves with the restore came from (SourceTopLists.QueueVanished).
@@ -4383,6 +4524,8 @@ public class HomeScreenCompanionService : IService
                     config.TopListMirrorCollections  = s.TopListMirrorCollections;
                     if (s.TopListOmitGenresAndStudios != null) config.TopListOmitGenresAndStudios = s.TopListOmitGenresAndStudios.Value;
                     if (s.TopListShowsOutOfFavorites != null) config.TopListShowsOutOfFavorites = s.TopListShowsOutOfFavorites.Value;
+                    if (s.MergeTopListMovies != null) config.MergeTopListMovies = s.MergeTopListMovies.Value;
+                    if (s.TopListVersionName != null) config.TopListVersionName = new string(s.TopListVersionName.Where(c => !char.IsControl(c)).ToArray());
                     config.ShowCopyPasteButtons      = s.ShowCopyPasteButtons;
                     config.ShowImportCollectionButton = s.ShowImportCollectionButton;
                     config.RankedCollectionsEnabled  = s.RankedCollectionsEnabled;
@@ -4396,6 +4539,17 @@ public class HomeScreenCompanionService : IService
                     if (s.JsonMaxItems != null) config.JsonMaxItems = s.JsonMaxItems.Value;
                     if (s.AiMaxItems != null) config.AiMaxItems = s.AiMaxItems.Value;
                     if (s.TmdbCountry != null) config.TmdbCountry = s.TmdbCountry;
+                    if (s.InactiveRowTitle != null) config.InactiveRowTitle = s.InactiveRowTitle;
+                    if (s.UserGroups != null)
+                    {
+                        // User ids are per server: users this server lacks are left out (with a warning).
+                        config.UserGroups = s.UserGroups.Where(g => g != null && !string.IsNullOrWhiteSpace(g.Name)).Select(g =>
+                        {
+                            var ids = (g.UserIds ?? new List<string>()).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                            PruneUnknownUsers(ids, knownUsers, response.Warnings, $"User group '{g.Name}'");
+                            return new UserGroup { Name = g.Name.Trim(), UserIds = ids };
+                        }).ToList();
+                    }
                     if (s.ShowMissingTitles != null) config.ShowMissingTitles = s.ShowMissingTitles.Value;
                     if (s.HideLiveTvRecordings != null) config.HideLiveTvRecordings = s.HideLiveTvRecordings.Value;
                     if (s.MissingIncludeGaps != null) config.MissingIncludeGaps = s.MissingIncludeGaps.Value;
@@ -4593,13 +4747,19 @@ public class HomeScreenCompanionService : IService
                 if (response.Applied.Count == 0)
                     return Fail(response, "Nothing selected to restore, or the selected sections are not present in the file.");
 
+                // The rows and playlists made since the backup stay tracked (RestoredTracking).
+                RestoredTracking.Keep(tagsBefore, listsBefore, config, id => IsKnownUser(knownUsers, id));
                 // As a settings save does: each source with Top-List on has its list (one the backup
                 // lacks gets the library and rows it has here), and a list whose source is gone or
                 // switched off is queued for removal. A list whose source the restore left out is kept.
                 SourceTopLists.Derive(new PluginConfiguration { Tags = tagsBefore, TopLists = listsBefore }, config, keepOrphans: true);
+                // As a settings save does: a source the backup lacks leaves its tag, collection, home rows
+                // and playlists to the next full run, instead of being left behind with nothing tracking them.
+                HomeScreenCompanionTask.RecordDeletedGroups(new PluginConfiguration { Tags = tagsBefore }, config);
                 plugin.SaveConfiguration();
                 if (mirrorChanged) TopListCollectionMirror.QueueFullSync();
                 response.Success = true;
+                response.DryRun = config.DryRunMode;
                 response.Message = $"Restored {response.Applied.Count} section(s).";
                 return response;
             }
@@ -4816,23 +4976,8 @@ public class HomeScreenCompanionService : IService
             if (!Directory.Exists(folderPath)) return movies;
 
             var entries = new List<(int Rank, string MoviePath)>();
-            foreach (var strmFile in Directory.GetFiles(folderPath, "*.strm"))
-            {
-                var baseName = Path.GetFileNameWithoutExtension(strmFile);
-                var nfoFile  = Path.Combine(folderPath, baseName + ".nfo");
-                int rank     = int.MaxValue;
-                if (File.Exists(nfoFile))
-                {
-                    try
-                    {
-                        var nfoContent = File.ReadAllText(nfoFile);
-                        var match = System.Text.RegularExpressions.Regex.Match(nfoContent, @"<sorttitle>(\d+)</sorttitle>");
-                        if (match.Success) rank = int.Parse(match.Groups[1].Value);
-                    }
-                    catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                }
-                entries.Add((rank, File.ReadAllText(strmFile).Trim()));
-            }
+            foreach (var strmFile in TopListFiles.Strms(folderPath))
+                entries.Add((int.TryParse(TopListFiles.RankIn(strmFile), out var rank) ? rank : int.MaxValue, File.ReadAllText(strmFile).Trim()));
             entries.Sort((a, b) => a.Rank.CompareTo(b.Rank));
 
             // Build path→item lookup once
@@ -5417,7 +5562,7 @@ public class HomeScreenCompanionService : IService
                 var folder = Path.Combine(Plugin.Instance!.DataFolderPath, "toplists", SanitizeFolderName(file.ListName));
                 foreach (var m in isShows ? ReadTopListShows(folder) : ReadTopListMovies(folder))
                 {
-                    var item = Guid.TryParse(m.ItemId, out var g) ? _libraryManager.GetItemById(g) : null;
+                    var item = Guid.TryParse(m.ItemId, out var g) ? ItemLookup.ByGuid(_libraryManager, g) : null;
                     if (item != null) file.Items.Add(ItemRefFor(item));
                 }
                 if (file.Items.Count == 0)

@@ -481,7 +481,7 @@ namespace HomeScreenCompanion
 
                 if (_needsSeriesLastPlayed && preloadedUsers?.Length > 0)
                 {
-                    // Pre-populate userDataCache for all episodes + build seriesLastPlayedCache.
+                    // Every show's last play per user (seriesLastPlayedCache), from all episodes at once.
                     // Without this, Execute() falls back to O(series × users) lazy GetItemList calls during the scan.
                     var _allEps = _libraryManager.GetItemList(new InternalItemsQuery
                     {
@@ -489,42 +489,7 @@ namespace HomeScreenCompanion
                         Recursive = true,
                         IsVirtualItem = false
                     });
-                    foreach (var _user in preloadedUsers)
-                    {
-                        foreach (var _ep in _allEps)
-                        {
-                            var _epKey = (_user.Id, _ep.InternalId);
-                            if (userDataCache.ContainsKey(_epKey)) continue;
-                            var _ud = _userDataManager?.GetUserData(_user, _ep);
-                            userDataCache[_epKey] = _ud == null ? (false, (DateTimeOffset?)null, 0) : (_ud.Played, _ud.LastPlayedDate, _ud.PlayCount);
-                        }
-                        var _epsBySeries = new Dictionary<long, List<BaseItem>>();
-                        foreach (var _ep in _allEps)
-                        {
-                            BaseItem? _ser = null;
-                            var _par = _ep.Parent;
-                            if (_par != null)
-                            {
-                                if (_par.GetType().Name.Contains("Series")) _ser = _par;
-                                else if (_par.GetType().Name.Contains("Season") && _par.Parent?.GetType().Name.Contains("Series") == true) _ser = _par.Parent;
-                            }
-                            if (_ser == null) continue;
-                            if (!_epsBySeries.ContainsKey(_ser.InternalId)) _epsBySeries[_ser.InternalId] = new List<BaseItem>();
-                            _epsBySeries[_ser.InternalId].Add(_ep);
-                        }
-                        foreach (var _kvp in _epsBySeries)
-                        {
-                            var _sKey = (_user.Id, _kvp.Key);
-                            if (seriesLastPlayedCache.ContainsKey(_sKey)) continue;
-                            DateTimeOffset? _max = null;
-                            foreach (var _ep in _kvp.Value)
-                            {
-                                if (userDataCache.TryGetValue((_user.Id, _ep.InternalId), out var _cd) && Played(_user, _ep, _cd.LastPlayedDate) is DateTimeOffset _epLp)
-                                    if (_max == null || _epLp > _max) _max = _epLp;
-                            }
-                            seriesLastPlayedCache[_sKey] = _max;
-                        }
-                    }
+                    PreloadSeriesLastPlayed(preloadedUsers, _allEps, userDataCache, seriesLastPlayedCache);
                 }
 
                 _log.Debug($"Caches ready after {RunLog.Elapsed(runTimer.Elapsed)}  ·  media-info {mediaInfoCache.Count:N0} items  ·  user-data {userDataCache.Count:N0} entries for {preloadedUsers?.Length ?? 0} users  ·  person lookups {personCache.Count}  ·  collection/playlist lookups {collectionMembershipCache.Count}");
@@ -750,7 +715,7 @@ namespace HomeScreenCompanion
                         {
                             var fetchTimer = System.Diagnostics.Stopwatch.StartNew();
                             var items = await fetcher.FetchItems(tagConfig.Url!, effectiveLimit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, cancellationToken,
-                                CountsTowardLimit(imdbLookup, blacklist, passesFilters));
+                                CountsTowardLimit(imdbLookup, blacklist, passesFilters), LibraryImdb(imdbLookup));
                             fetchTimer.Stop();
                             fetchError = fetcher.LastError;
                             // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
@@ -1450,7 +1415,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var t in toRemove) { item.RemoveTag(t); tagsRemoved++; tagRemovedByTag[t] = tagRemovedByTag.GetValueOrDefault(t) + 1; }
                         foreach (var t in toAdd) { item.AddTag(t); tagsAdded++; tagAddedByTag[t] = tagAddedByTag.GetValueOrDefault(t) + 1; }
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex)
                         {
                             _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}");
@@ -1489,7 +1454,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var t in toRemove) { item.RemoveTag(t); tagsRemoved++; tagRemovedByTag[t] = tagRemovedByTag.GetValueOrDefault(t) + 1; }
                         foreach (var t in toAdd) { item.AddTag(t); tagsAdded++; tagAddedByTag[t] = tagAddedByTag.GetValueOrDefault(t) + 1; }
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex)
                         {
                             _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}");
@@ -1528,7 +1493,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var t in toRemove) { item.RemoveTag(t); tagsRemoved++; tagRemovedByTag[t] = tagRemovedByTag.GetValueOrDefault(t) + 1; }
                         foreach (var t in toAdd) { item.AddTag(t); tagsAdded++; tagAddedByTag[t] = tagAddedByTag.GetValueOrDefault(t) + 1; }
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex)
                         {
                             _log.Warn($"Could not save tags for season '{item.Name}': {ex.Message}");
@@ -1974,7 +1939,7 @@ namespace HomeScreenCompanion
         public async Task<(bool Success, string Message)> RunSingleEntryAsync(string entryName, CancellationToken cancellationToken)
         {
             // One run at a time (see RunGate): waits for a running sync / Run Group to finish.
-            using (await RunGate.EnterAsync($"Run Group '{entryName}'", _logger, cancellationToken).ConfigureAwait(false))
+            using (await RunGate.EnterAsync($"Run Group '{EntryLabel(entryName)}'", _logger, cancellationToken).ConfigureAwait(false))
                 return await RunSingleEntryGatedAsync(entryName, cancellationToken).ConfigureAwait(false);
         }
 
@@ -1991,7 +1956,7 @@ namespace HomeScreenCompanion
         /// </summary>
         internal async Task<GroupRunStats?> RunRandomPickAsync(string entryName, CancellationToken cancellationToken)
         {
-            using (await RunGate.EnterAsync($"Random pick '{entryName}'", _logger, cancellationToken).ConfigureAwait(false))
+            using (await RunGate.EnterAsync($"Random pick '{EntryLabel(entryName)}'", _logger, cancellationToken).ConfigureAwait(false))
             {
                 IsRunning = true;
                 _pickOnly = true;
@@ -2047,7 +2012,7 @@ namespace HomeScreenCompanion
                 try
                 {
                     lock (_appliedPicks) _appliedPicks.Clear();
-                    var (ok, _) = await RunSingleEntryInternalAsync(entryName, cancellationToken).ConfigureAwait(false);
+                    var (ok, _) = await RunSingleEntryInternalAsync(groupKey, cancellationToken).ConfigureAwait(false);
                     if (ok && !dry)
                     {
                         SaveAppliedPicks();   // the run made this period's Random pick too
@@ -2094,10 +2059,9 @@ namespace HomeScreenCompanion
                 SaveAppliedPicks();
                 // The source is fresh: its timed run waits for the next period.
                 var runCfg = Plugin.Instance?.Configuration;
-                if (runCfg != null)
-                    TimedRunsDone(runCfg, runCfg.Tags.Where(t =>
-                        string.Equals(t.Name, entryName, StringComparison.OrdinalIgnoreCase) ||
-                        (string.IsNullOrWhiteSpace(t.Name) && string.Equals(t.Tag, entryName, StringComparison.OrdinalIgnoreCase))), started);
+                var ran = FindEntry(runCfg?.Tags, entryName);
+                if (runCfg != null && ran != null)
+                    TimedRunsDone(runCfg, runCfg.Tags.Where(t => string.Equals(GroupKey(t), GroupKey(ran), StringComparison.OrdinalIgnoreCase)), started);
             }
             return result;
             }
@@ -2186,7 +2150,7 @@ namespace HomeScreenCompanion
                 SyncTopListFolders(config, dryRun, tl.TagName, cancellationToken);
                 var tlFolder = Path.Combine(Plugin.Instance!.DataFolderPath, "toplists", SanitizeTopListFolderName(tl.TagName));
                 var inFolder = isShow ? RunLog.Plural(ShowTopList.ReadManifest(tlFolder, _jsonSerializer).Count, "show")
-                    : RunLog.Plural(Directory.Exists(tlFolder) ? Directory.GetFiles(tlFolder, "*.strm").Length : 0, "movie");
+                    : RunLog.Plural(TopListFiles.Strms(tlFolder).Length, "movie");
                 // A dry run left the folder as it was: say what is in it, not that it was synced.
                 listSummary = dryRun ? $"dry run — {inFolder} in its library folder, not changed" : $"{inFolder} synced to its library folder";
             }
@@ -2197,6 +2161,7 @@ namespace HomeScreenCompanion
             }
             else
             {
+                UseTopListLibraryOptions(Path.Combine(Plugin.Instance!.DataFolderPath, "toplists", SanitizeTopListFolderName(tl.TagName)));
                 var (ok, msg) = rebuildManual(tl);
                 if (ok) _log.Ok($"Top-list '{tl.TagName}': {msg}");
                 else { errors++; _log.Error($"Top-list '{tl.TagName}' failed — {msg}"); }
@@ -2284,11 +2249,9 @@ namespace HomeScreenCompanion
             _writtenTags = BuildWrittenTags(config);
             _userStatus = UserStatus.Read(_userManager);
 
-            var tagConfig = _preview?.Source ?? config.Tags.FirstOrDefault(t =>
-                string.Equals(t.Name, entryName, StringComparison.OrdinalIgnoreCase) ||
-                (!string.IsNullOrWhiteSpace(t.Name) == false && string.Equals(t.Tag, entryName, StringComparison.OrdinalIgnoreCase)));
-            if (tagConfig == null) { LastRunStatus = $"Failed: entry not found"; _log.Error($"Group '{entryName}' was not found in the saved settings — save your settings and try again"); return (false, $"Entry '{entryName}' not found in saved config"); }
-            if (string.IsNullOrWhiteSpace(tagConfig.Tag)) { LastRunStatus = "Failed: no tag name"; _log.Error($"Group '{entryName}' has no tag name"); return (false, "Entry has no tag name"); }
+            var tagConfig = _preview?.Source ?? FindEntry(config.Tags, entryName);
+            if (tagConfig == null) { LastRunStatus = $"Failed: entry not found"; _log.Error($"Group '{EntryLabel(entryName)}' was not found in the saved settings — save your settings and try again"); return (false, $"Entry '{EntryLabel(entryName)}' not found in saved config"); }
+            if (string.IsNullOrWhiteSpace(tagConfig.Tag)) { LastRunStatus = "Failed: no tag name"; _log.Error($"Group '{EntryLabel(entryName)}' has no tag name"); return (false, "Entry has no tag name"); }
             NormalizeNextWatch(tagConfig);
 
             // A group with several URLs / local sources is stored as one flat TagConfig per source
@@ -2549,46 +2512,7 @@ namespace HomeScreenCompanion
 
                 if (needsSeriesLastPlayed && preloadedUsers?.Length > 0 && allEpisodes != null)
                 {
-                    foreach (var user in preloadedUsers)
-                    {
-                        // Pre-populate userDataCache for all episodes so GetSeriesLastPlayed hits cache during scan
-                        foreach (var ep in allEpisodes)
-                        {
-                            var epCacheKey = (user.Id, ep.InternalId);
-                            if (userDataCache.ContainsKey(epCacheKey)) continue;
-                            var ud = _userDataManager?.GetUserData(user, ep);
-                            userDataCache[epCacheKey] = ud == null ? (false, (DateTimeOffset?)null, 0) : (ud.Played, ud.LastPlayedDate, ud.PlayCount);
-                        }
-
-                        // Pre-compute seriesLastPlayedCache for this user
-                        var episodesBySeriesInternalId = new Dictionary<long, List<BaseItem>>();
-                        foreach (var ep in allEpisodes)
-                        {
-                            BaseItem? seriesItem = null;
-                            var parent = ep.Parent;
-                            if (parent != null)
-                            {
-                                if (parent.GetType().Name.Contains("Series")) seriesItem = parent;
-                                else if (parent.GetType().Name.Contains("Season") && parent.Parent?.GetType().Name.Contains("Series") == true) seriesItem = parent.Parent;
-                            }
-                            if (seriesItem == null) continue;
-                            if (!episodesBySeriesInternalId.ContainsKey(seriesItem.InternalId))
-                                episodesBySeriesInternalId[seriesItem.InternalId] = new List<BaseItem>();
-                            episodesBySeriesInternalId[seriesItem.InternalId].Add(ep);
-                        }
-                        foreach (var kvp in episodesBySeriesInternalId)
-                        {
-                            var seriesCacheKey = (user.Id, kvp.Key);
-                            if (seriesLastPlayedCache.ContainsKey(seriesCacheKey)) continue;
-                            DateTimeOffset? maxDate = null;
-                            foreach (var ep in kvp.Value)
-                            {
-                                if (userDataCache.TryGetValue((user.Id, ep.InternalId), out var cd) && Played(user, ep, cd.LastPlayedDate) is DateTimeOffset epLp)
-                                    if (maxDate == null || epLp > maxDate) maxDate = epLp;
-                            }
-                            seriesLastPlayedCache[seriesCacheKey] = maxDate;
-                        }
-                    }
+                    PreloadSeriesLastPlayed(preloadedUsers, allEpisodes, userDataCache, seriesLastPlayedCache);
                 }
 
                 if (needsEpisodeTitleCache && allEpisodes != null)
@@ -2689,7 +2613,7 @@ namespace HomeScreenCompanion
                         int srcLimit = FetchLimit(src);
                         var fetchTimer = System.Diagnostics.Stopwatch.StartNew();
                         var items = await fetcher.FetchItems(src.Url, srcLimit, config.TraktClientId, config.MdblistApiKey, config.TmdbApiKey, cancellationToken,
-                            CountsTowardLimit(imdbLookup, blacklist, passesFilters));
+                            CountsTowardLimit(imdbLookup, blacklist, passesFilters), LibraryImdb(imdbLookup));
                         fetchTimer.Stop();
                         // Entries of a JSON list left out, or a TMDb list cut at TMDb's page limit
                         // (see ListFetcher.LastNote): a warning, not a failure.
@@ -3281,7 +3205,7 @@ namespace HomeScreenCompanion
                 if (!dryRun)
                 {
                     ApplyTagChanges(item, changes, shouldHave);
-                    try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                    try { SaveTags(item); }
                     catch (Exception ex) { _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}"); }
                     GentleMode.Wrote(cancellationToken);
                     if (++updateCount % 25 == 0) await Task.Yield();
@@ -3337,7 +3261,7 @@ namespace HomeScreenCompanion
                     if (!dryRun)
                     {
                         ApplyTagChanges(ep, changesEp, shouldHaveEp);
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(ep, ep.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(ep); }
                         catch (Exception ex) { _log.Warn($"Could not save tags for episode '{ep.Name}': {ex.Message}"); }
                         GentleMode.Wrote(cancellationToken);
                         if (++updateCount % 25 == 0) await Task.Yield();
@@ -3395,7 +3319,7 @@ namespace HomeScreenCompanion
                     if (!dryRun)
                     {
                         ApplyTagChanges(season, changesSeason, shouldHaveSeason);
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(season, season.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(season); }
                         catch (Exception ex) { _log.Warn($"Could not save tags for season '{season.Name}': {ex.Message}"); }
                         GentleMode.Wrote(cancellationToken);
                         if (++updateCount % 25 == 0) await Task.Yield();
@@ -3446,7 +3370,7 @@ namespace HomeScreenCompanion
                         if (!dryRun)
                         {
                             item.RemoveTag(orphan);
-                            try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                            try { SaveTags(item); }
                             catch (Exception ex) { _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}"); }
                             GentleMode.Wrote(cancellationToken);
                             if (++updateCount % 25 == 0) await Task.Yield();
@@ -3707,7 +3631,7 @@ namespace HomeScreenCompanion
             if (!dryRun && _hsRows)
                 ManageHomeSections(config, cancellationToken, debug, new List<GroupRunStats> { gs }, tagName);
             else if (!dryRun)
-                RemoveDeletedGroupLeftovers(cancellationToken);
+                RemoveDeletedGroupLeftovers(config, cancellationToken);
             CleanupDisabledPlaylists(config, dryRun);
             SyncPlaylistTags(config, dryRun);
             // Only this group's own top-list (other lists are not fed by this tag).
@@ -3783,7 +3707,7 @@ namespace HomeScreenCompanion
                     if (!dryRun)
                     {
                         item.RemoveTag(offTag);
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex) { _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}"); }
                         GentleMode.Wrote(cancellationToken);
                     }
@@ -3850,7 +3774,7 @@ namespace HomeScreenCompanion
                 else ManageHomeSections(config, cancellationToken, debug, new List<GroupRunStats> { gs }, tagName);
             }
             else if (!dryRun)
-                RemoveDeletedGroupLeftovers(cancellationToken);
+                RemoveDeletedGroupLeftovers(config, cancellationToken);
 
             gs.ElapsedMs = (long)(DateTime.Now - startTime).TotalMilliseconds;
             WriteSingleRunFooter(gs, startTime, dryRun, logMissing);
@@ -3875,6 +3799,32 @@ namespace HomeScreenCompanion
             : t.SourceType == "LocalPlaylist" ? "no playlist picked yet" : "no collection picked yet";
 
         internal static string GroupKey(TagConfig t) => GroupIssues.Key(t.Name, t.Tag);
+
+        /// <summary>
+        /// The source a run is asked for: by its GroupKey (name, unit separator, tag: what the page and
+        /// the timers send), so a source whose name is another source's tag is never taken for it.
+        /// A plain name (an older page): a source with that name, else a source without a name with
+        /// that tag. Spaces around the name or tag do not count (the page saves the name as typed).
+        /// </summary>
+        internal static TagConfig? FindEntry(IEnumerable<TagConfig>? tags, string? entry)
+        {
+            if (tags == null || string.IsNullOrWhiteSpace(entry)) return null;
+            if (entry!.IndexOf('\x1F') >= 0)
+                return tags.FirstOrDefault(t => string.Equals(GroupKey(t), entry, StringComparison.OrdinalIgnoreCase));
+            var e = entry.Trim();
+            return tags.FirstOrDefault(t => string.Equals((t.Name ?? "").Trim(), e, StringComparison.OrdinalIgnoreCase))
+                ?? tags.FirstOrDefault(t => string.IsNullOrWhiteSpace(t.Name) && string.Equals((t.Tag ?? "").Trim(), e, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>What a run's entry (a GroupKey or a name) is called in logs and messages: its name, else its tag.</summary>
+        internal static string EntryLabel(string? entry)
+        {
+            var e = entry ?? "";
+            int sep = e.IndexOf('\x1F');
+            if (sep < 0) return e.Trim();
+            var name = e.Substring(0, sep).Trim();
+            return name.Length > 0 ? name : e.Substring(sep + 1).Trim();
+        }
 
         /// The source's name for the live step under "Last run": "Name [tag]" only when the tag
         /// differs from the name, so a source whose tag is its name is not named twice.
@@ -4038,19 +3988,27 @@ namespace HomeScreenCompanion
             (string.IsNullOrWhiteSpace(t.CollectionName) ? (t.Tag ?? "") : t.CollectionName).Trim();
 
         // Full run: removes the home rows and playlists of deleted groups (see RecordDeletedGroups).
-        // Returns the number of groups whose home rows were removed.
+        // Returns the number of groups whose home rows were removed. A row or playlist that a source
+        // tracks again (deleted, then brought back by a restored backup) is that source's: it only
+        // leaves the queue. Tracked by the run's settings or by those saved while it ran.
         private int _deletedGroupRowsRemoved;
 
-        private int RemoveDeletedGroupLeftovers(CancellationToken cancellationToken)
+        private int RemoveDeletedGroupLeftovers(PluginConfiguration config, CancellationToken cancellationToken)
         {
             DeletedGroupCleanup queue;
             lock (_deletedGroupsLock) queue = LoadDeletedGroups();
             if (queue.HomeRows.Count == 0 && queue.Playlists.Count == 0) return 0;
 
+            var current = new[] { config, Plugin.Instance?.Configuration }.SelectMany(c => c?.Tags?.ToList() ?? new List<TagConfig>()).ToList();
+            var trackedRows = new HashSet<string>(current.SelectMany(t => t.HomeSectionTracked?.ToList() ?? new List<HomeSectionTracking>())
+                .Select(r => HomeSectionSyncTask.NormId(r.UserId) + "|" + r.SectionId), StringComparer.OrdinalIgnoreCase);
+            var trackedPlaylists = new HashSet<string>(current.SelectMany(t => t.PlaylistMappings?.ToList() ?? new List<PlaylistMapping>())
+                .Select(m => HomeSectionSyncTask.NormId(m.PlaylistId)), StringComparer.OrdinalIgnoreCase);
+
             var failedRows = new List<RemovedHomeRow>();
             var failedPlaylists = new List<RemovedPlaylist>();
             int groupsWithRows = 0;
-            foreach (var byGroup in queue.HomeRows.GroupBy(r => r.GroupName))
+            foreach (var byGroup in queue.HomeRows.Where(r => !trackedRows.Contains(HomeSectionSyncTask.NormId(r.UserId) + "|" + r.SectionId)).GroupBy(r => r.GroupName))
             {
                 int n = 0;
                 foreach (var r in byGroup)
@@ -4077,13 +4035,13 @@ namespace HomeScreenCompanion
                 }
             }
 
-            foreach (var byGroup in queue.Playlists.GroupBy(p => p.GroupName))
+            foreach (var byGroup in queue.Playlists.Where(p => !trackedPlaylists.Contains(HomeSectionSyncTask.NormId(p.PlaylistId))).GroupBy(p => p.GroupName))
             {
                 int n = 0;
                 foreach (var p in byGroup)
                 {
                     if (!Guid.TryParse(p.PlaylistId, out var guid)) continue;
-                    var pl = _libraryManager.GetItemById(guid);
+                    var pl = ItemLookup.ByGuid(_libraryManager, guid);
                     if (pl == null) continue; // already gone
                     try { DeletePlaylist(pl); n++; }
                     catch (Exception ex)
@@ -4186,8 +4144,10 @@ namespace HomeScreenCompanion
             if (seriesIds.Count > 0)
                 foreach (var ep in _libraryManager.GetItemList(new InternalItemsQuery
                 {
+                    // SeriesIds, not AncestorIds: with an item type that takes 5.3 s for 1,500 shows, this
+                    // 0.14 s, for the same episodes (LAN 2026-12-27).
                     IncludeItemTypes = new[] { "Episode" },
-                    AncestorIds = seriesIds.ToArray(),
+                    SeriesIds = seriesIds.ToArray(),
                     Recursive = true,
                     IsVirtualItem = false
                 }))
@@ -4200,9 +4160,63 @@ namespace HomeScreenCompanion
         // (every episode watched = played), as its own apps show it — so a show asks Emby for that.
         private (bool Played, DateTimeOffset? LastPlayedDate, int PlayCount) UserDataOf(User user, BaseItem item)
         {
-            var ud = _userDataManager?.GetUserData(user, item);
+            var ud = RecordOf(user, item);
             bool played = item is MediaBrowser.Controller.Entities.TV.Series ? SeriesPlayed(user, item) : ud?.Played ?? false;
             return (played, ud?.LastPlayedDate, ud?.PlayCount ?? 0);
+        }
+
+        // A user's watch data for one title, null when there is none. During a run every record of the user
+        // is read once (PopularityCounter.RecordsOf) and found by the title's key: GetUserData is one
+        // database question per title and user (LAN 2026-12-27: 5.7 s for 9 users, this 0.1 s, same
+        // answers for 1.7 million). Other types than these (music) are asked for one by one, as before.
+        private UserItemData? RecordOf(User user, BaseItem item)
+        {
+            var records = _popularity;
+            if (records != null && (item is MediaBrowser.Controller.Entities.Movies.Movie
+                || item is MediaBrowser.Controller.Entities.TV.Series || item is MediaBrowser.Controller.Entities.TV.Episode))
+            {
+                var key = PopularityCounter.KeyOf(item);
+                if (key.Length > 0) return records.RecordOf(user.InternalId, key);
+            }
+            return _userDataManager?.GetUserData(user, item);
+        }
+
+        // LastPlayed rules on shows: when each user last played an episode of each show (null = never),
+        // for full sync and Run Group. An episode a user has no data for is not put in userDataCache;
+        // a rule that asks for it finds that out with UserDataOf.
+        private void PreloadSeriesLastPlayed(User[] users, IEnumerable<BaseItem> allEpisodes,
+            Dictionary<(Guid, long), (bool Played, DateTimeOffset? LastPlayedDate, int PlayCount)> userDataCache,
+            Dictionary<(Guid, long), DateTimeOffset?> seriesLastPlayedCache)
+        {
+            var bySeries = new Dictionary<long, List<BaseItem>>();
+            foreach (var ep in allEpisodes)
+            {
+                BaseItem? series = null;
+                var parent = ep.Parent;
+                if (parent != null)
+                {
+                    if (IsSeries(parent)) series = parent;
+                    else if (parent is MediaBrowser.Controller.Entities.TV.Season && parent.Parent is BaseItem above && IsSeries(above)) series = above;
+                }
+                if (series == null) continue;
+                if (!bySeries.TryGetValue(series.InternalId, out var list)) bySeries[series.InternalId] = list = new List<BaseItem>();
+                list.Add(ep);
+            }
+            foreach (var user in users)
+                foreach (var show in bySeries)
+                {
+                    var showKey = (user.Id, show.Key);
+                    if (seriesLastPlayedCache.ContainsKey(showKey)) continue;
+                    DateTimeOffset? last = null;
+                    foreach (var ep in show.Value)
+                    {
+                        var ud = RecordOf(user, ep);
+                        if (ud == null) continue;
+                        userDataCache[(user.Id, ep.InternalId)] = (ud.Played, ud.LastPlayedDate, ud.PlayCount);
+                        if (Played(user, ep, ud.LastPlayedDate) is DateTimeOffset played && (last == null || played > last)) last = played;
+                    }
+                    seriesLastPlayedCache[showKey] = last;
+                }
         }
 
         // The shows a user has watched to the end, one query per user and run (see UserDataOf).
@@ -4302,6 +4316,19 @@ namespace HomeScreenCompanion
                            && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
             }
             catch { return new List<BaseItem>(); }
+        }
+
+        // No playlist has this name but the user's own (existing) and the ones already spoken for: there
+        // is none to adopt and no duplicate to remove, so OwnPlaylistsNamed is not needed. Every user's
+        // playlists by name take under a millisecond; a query for one user 260 ms (LAN 2026-12-27).
+        private bool OnlyPlaylistNamed(string name, BaseItem? existing, HashSet<Guid> claimedByOthers)
+        {
+            try
+            {
+                return _libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Playlist" }, Name = name, Recursive = true })
+                    .All(p => p.Id == existing?.Id || claimedByOthers.Contains(p.Id));
+            }
+            catch { return false; }
         }
 
         // A playlist is removed with its folder (userplaylists\<name> [playlist]\<name>.m3u): left
@@ -4450,7 +4477,7 @@ namespace HomeScreenCompanion
         {
             var mapping = t.PlaylistMappings?.FirstOrDefault(m => string.Equals(m.UserId, userId, StringComparison.OrdinalIgnoreCase));
             if (mapping == null || !Guid.TryParse(mapping.PlaylistId, out var g)) return null;
-            var pl = _libraryManager.GetItemById(g);
+            var pl = ItemLookup.ByGuid(_libraryManager, g);
             return pl != null && pl.GetType().Name.Contains("Playlist") ? pl.InternalId.ToString() : null;
         }
 
@@ -4502,7 +4529,7 @@ namespace HomeScreenCompanion
             try
             {
                 if (!Guid.TryParse(mapping.PlaylistId, out var g)) return;
-                var pl = _libraryManager.GetItemById(g);
+                var pl = ItemLookup.ByGuid(_libraryManager, g);
                 if (pl == null || !pl.GetType().Name.Contains("Playlist")) return;
                 // Art lives in playlist_art/<source>; the text on it is the playlist name.
                 if (SetGeneratedArt(pl, plName, "playlist_art", tc.PlaylistPosterStyle, tc.PlaylistBackgroundStyle,
@@ -4855,9 +4882,12 @@ namespace HomeScreenCompanion
                     bool bestCopy = BestCopy.Enabled;
                     (List<long> List, HashSet<long> Set) Desired(List<BaseItem> items)
                     {
-                        string KeyOf(BaseItem item) => item.GetProviderId("Imdb")
-                                   ?? item.GetProviderId("Tmdb")
-                                   ?? item.InternalId.ToString();
+                        // A hand-picked or pinned film's versions are that film, whatever their ids (TitleRefs.FilmOf).
+                        string KeyOf(BaseItem item)
+                        {
+                            var film = TitleRefs.FilmOf(item);
+                            return film.GetProviderId("Imdb") ?? film.GetProviderId("Tmdb") ?? film.InternalId.ToString();
+                        }
                         Dictionary<string, List<BaseItem>>? copies = null;
                         if (bestCopy)
                         {
@@ -4908,7 +4938,7 @@ namespace HomeScreenCompanion
                         BaseItem? existingPlaylist = null;
                         if (mapping != null && Guid.TryParse(mapping.PlaylistId, out var storedGuid))
                         {
-                            var candidate = _libraryManager.GetItemById(storedGuid);
+                            var candidate = ItemLookup.ByGuid(_libraryManager, storedGuid);
                             if (candidate != null && candidate.GetType().Name.Contains("Playlist"))
                                 existingPlaylist = candidate;
                         }
@@ -4928,9 +4958,10 @@ namespace HomeScreenCompanion
                         // 2. This user's own playlists with this name (a user-scoped query only sees
                         // the user's private playlists, never another user's). Adopts one made by an
                         // earlier run whose id was not confirmed, and removes duplicates of it.
-                        var ownSameName = OwnPlaylistsNamed(plUser, plName)
-                            .Where(p => !claimedByOthers.Contains(p.Id))
-                            .ToList();
+                        var ownSameName = OnlyPlaylistNamed(plName, existingPlaylist, claimedByOthers) ? new List<BaseItem>()
+                            : OwnPlaylistsNamed(plUser, plName)
+                                .Where(p => !claimedByOthers.Contains(p.Id))
+                                .ToList();
                         if (existingPlaylist == null && ownSameName.Count > 0)
                         {
                             existingPlaylist = ownSameName
@@ -5159,7 +5190,7 @@ namespace HomeScreenCompanion
             bool configChanged = false;
             var processedHsKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Also on a single-group run: a deleted group's row whose tag is gone would show every title.
-            _deletedGroupRowsRemoved = RemoveDeletedGroupLeftovers(cancellationToken);
+            _deletedGroupRowsRemoved = RemoveDeletedGroupLeftovers(config, cancellationToken);
             // The tags of the tag rows (see TagAnchor): kept on the anchor so they always exist.
             var anchoredTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // A source's row is never looked up among the top-lists' rows (see the title fallback below).
@@ -5277,7 +5308,10 @@ namespace HomeScreenCompanion
                     settingsDict["SectionType"] = DefaultSectionType(tc);
 
                 FillDefaultCustomName(settingsDict, tc);
-                if (scheduledOffTagRow) MarkInactive(settingsDict);
+                // Schedule status "Keep": the row keeps its title, and a row marked before loses
+                // the prefix here (the copies below likewise).
+                bool markInactive = scheduledOffTagRow && MarksInactive(config);
+                if (markInactive) MarkInactive(settingsDict);
                 NormalizePlaylistSectionSettings(settingsDict);
 
                 settingsDict.TryGetValue("SectionType", out var sectionType);
@@ -5503,8 +5537,8 @@ namespace HomeScreenCompanion
                 if (sectionType == "items" && (scheduledOffTagRow || IsTagRow(tc, _jsonSerializer))
                     && settingsDict.TryGetValue("_queryTagId", out var _copyTagId) && !string.IsNullOrEmpty(_copyTagId))
                 {
-                    int _copies = SetInactiveTitles(config, tc, _copyTagId, scheduledOffTagRow, true, false, cancellationToken);
-                    if (_copies > 0) _log.Ok($"{_hsDisplayName}: {(scheduledOffTagRow ? "[INACTIVE] put on" : "[INACTIVE] taken off")} {RunLog.Plural(_copies, "Copy & Sync copy", "Copy & Sync copies")}");
+                    int _copies = SetInactiveTitles(config, tc, _copyTagId, markInactive, true, false, cancellationToken);
+                    if (_copies > 0) _log.Ok($"{_hsDisplayName}: {(markInactive ? "[INACTIVE] put on" : "[INACTIVE] taken off")} {RunLog.Plural(_copies, "Copy & Sync copy", "Copy & Sync copies")}");
                 }
 
                 if (_posMove)
@@ -5991,13 +6025,36 @@ namespace HomeScreenCompanion
         internal static string StripInactive(string? title)
             => title != null && title.StartsWith(InactivePrefix, StringComparison.OrdinalIgnoreCase) ? title.Substring(InactivePrefix.Length) : title ?? "";
 
+        // Settings > Home screen > Schedule status: does a tag row outside its schedule get
+        // InactivePrefix? Only "Keep" says no (the title never changes, owner 2026-12-21).
+        internal static bool MarksInactive(PluginConfiguration? config)
+            => !string.Equals((config?.InactiveRowTitle ?? "").Trim(), "Keep", StringComparison.OrdinalIgnoreCase);
+
         // The title a group's row is written with: the pre-filled one when empty, with InactivePrefix
-        // for a tag row outside its schedule (as the sync sets it).
-        internal static void ApplyRowTitle(Dictionary<string, string> settings, TagConfig tc, IJsonSerializer json)
+        // for a tag row outside its schedule (as the sync sets it, see MarksInactive). Not while titles
+        // still have the tag: a Save that moves a source out of its schedule only writes the row, the next
+        // run (Schedule Switch, within 15 minutes) takes the tags off and then marks it. "[INACTIVE]" never
+        // shows with titles (owner 2026-11-14, this way in closed 2026-12-28).
+        internal static void ApplyRowTitle(Dictionary<string, string> settings, TagConfig tc, IJsonSerializer json, PluginConfiguration? config, ILibraryManager libraryManager)
         {
             FillDefaultCustomName(settings, tc);
-            if (tc.Active && !IsScheduleActive(tc.ActiveIntervals, RunGate.ScheduleNow) && IsTagRow(tc, json))
+            if (MarksInactive(config) && tc.Active && !IsScheduleActive(tc.ActiveIntervals, RunGate.ScheduleNow) && IsTagRow(tc, json)
+                && !TagHasTitles(libraryManager, json, tc.Tag))
                 MarkInactive(settings);
+        }
+
+        // Whether anything in the library has the tag, except the collection that keeps it alive (TagAnchor).
+        private static bool TagHasTitles(ILibraryManager libraryManager, IJsonSerializer json, string? tag)
+        {
+            var tagItem = libraryManager.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Tag" }, Name = (tag ?? "").Trim(), Recursive = true }).FirstOrDefault();
+            if (tagItem == null) return false;
+            return libraryManager.GetItemList(new InternalItemsQuery
+            {
+                Recursive = true,
+                IncludeItemTypes = new[] { "Movie", "Series", "Season", "Episode", "BoxSet" },   // what a run takes the tag off
+                TagIds = new[] { tagItem.InternalId },
+                Limit = 2
+            }).Any(i => !TagAnchor.IsAnchor(i, json));
         }
 
         // A hidden title (HiddenTitle) gets the prefix too: the row is empty and Emby hides it, and in
@@ -6168,7 +6225,7 @@ namespace HomeScreenCompanion
                 }
                 else if (sectionType == "playlist" && Guid.TryParse(playlistId, out var g))
                 {
-                    var pl = lm.GetItemById(g);
+                    var pl = ItemLookup.ByGuid(lm, g);
                     if (pl != null && pl.GetType().Name.Contains("Playlist")) { ids.Add(Inv(pl.InternalId)); ids.Add(pl.Id.ToString("N")); }
                 }
             }
@@ -6367,7 +6424,7 @@ namespace HomeScreenCompanion
                     {
                         if (!string.IsNullOrEmpty(mapping.PlaylistId) && Guid.TryParse(mapping.PlaylistId, out var guid))
                         {
-                            var pl = _libraryManager.GetItemById(guid);
+                            var pl = ItemLookup.ByGuid(_libraryManager, guid);
                             if (pl != null && !dryRun)
                             {
                                 try { DeletePlaylist(pl); }
@@ -6388,7 +6445,7 @@ namespace HomeScreenCompanion
                     {
                         if (!string.IsNullOrEmpty(orphan.PlaylistId) && Guid.TryParse(orphan.PlaylistId, out var guid))
                         {
-                            var pl = _libraryManager.GetItemById(guid);
+                            var pl = ItemLookup.ByGuid(_libraryManager, guid);
                             if (pl != null && !dryRun)
                             {
                                 try { DeletePlaylist(pl); }
@@ -6509,7 +6566,7 @@ namespace HomeScreenCompanion
                     foreach (var m in tc.PlaylistMappings ?? new List<PlaylistMapping>())
                     {
                         if (!Guid.TryParse(m.PlaylistId, out var plId)) continue;
-                        if (!(_libraryManager.GetItemById(plId) is BaseItem pl)) { incomplete = true; continue; }
+                        if (!(ItemLookup.ByGuid(_libraryManager, plId) is BaseItem pl)) { incomplete = true; continue; }
                         var has = new HashSet<string>(pl.Tags ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
                         var toRemove = has.Where(t => managed.Contains(t) && !want.Contains(t)).ToList();
                         var toAdd = want.Where(t => !has.Contains(t)).ToList();
@@ -6858,11 +6915,14 @@ namespace HomeScreenCompanion
         }
 
         // A "Manual" source: the hand-picked movies and shows, in list order. Items that were
-        // deleted from the library are skipped with a warning.
+        // deleted from the library are skipped with a warning. A film comes with all its merged
+        // versions (TitleRefs.WithVersions, owner 2026-12-17), each judged by the filters like an
+        // External list's; limit counts titles (picks that added something).
         private List<BaseItem> ManualItems(TagConfig tagConfig, HashSet<string> blacklist, int limit, GroupRunStats gs, Func<BaseItem, bool>? passesFilters = null)
         {
             var result = new List<BaseItem>();
-            int gone = 0;
+            var have = new HashSet<long>();   // by id: Emby returns other objects for the same item
+            int gone = 0, titles = 0;
             foreach (var id in tagConfig.ManualItemIds ?? new List<string>())
             {
                 // By its id, else by what it is (TitleRefs): Emby may have made it a new item.
@@ -6874,11 +6934,17 @@ namespace HomeScreenCompanion
                     if (raw == null || !IsTaggableTopLevelItem(raw)) gone++;
                     continue;
                 }
-                var imdb = item.GetProviderId("Imdb");
-                if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
-                if (passesFilters != null && !passesFilters(item)) continue;
-                if (!result.Contains(item)) result.Add(item);
-                if (result.Count >= limit) break;
+                bool added = false;
+                foreach (var v in TitleRefs.Picked(item))
+                {
+                    var imdb = v.GetProviderId("Imdb");
+                    if (!string.IsNullOrEmpty(imdb) && blacklist.Contains(imdb)) continue;
+                    if (have.Contains(v.InternalId) || (passesFilters != null && !passesFilters(v))) continue;
+                    have.Add(v.InternalId);
+                    result.Add(v);
+                    added = true;
+                }
+                if (added && ++titles >= limit) break;
             }
             if (gone > 0) gs.Warnings.Add($"{gone} hand-picked item(s) are no longer in the library");
             return result;
@@ -6906,16 +6972,20 @@ namespace HomeScreenCompanion
         }
 
         // A source's pinned titles (see RandomPick): its PinnedItemIds, any movie or show in the
-        // library (the source's filters and blacklist do not apply to them).
+        // library (the source's filters and blacklist do not apply to them). A film comes with all
+        // its merged versions (TitleRefs.WithVersions); they take one place in Max together.
         private List<BaseItem> PinnedFor(TagConfig tc)
         {
             var pinned = new List<BaseItem>();
             if (!RandomPick.Applies(tc)) return pinned;
+            var have = new HashSet<long>();   // by id: Emby returns other objects for the same item
             foreach (var id in tc.PinnedItemIds ?? new List<string>())
             {
                 // By its id, else by what it is (TitleRefs): Emby may have made it a new item.
                 var item = TitleRefs.Resolve(id, tc.PinnedItemRefs, tc);
-                if (item != null && !pinned.Contains(item)) pinned.Add(item);
+                if (item == null) continue;
+                foreach (var v in TitleRefs.Picked(item))
+                    if (have.Add(v.InternalId)) pinned.Add(v);
             }
             return pinned;
         }
@@ -6979,7 +7049,7 @@ namespace HomeScreenCompanion
             var rows = _preview != null ? _preview.Group
                 : (config.Tags ?? new List<TagConfig>()).Where(t => string.Equals(GroupKey(t), GroupKey(tc), StringComparison.OrdinalIgnoreCase)).ToList();
             var pinned = noPinned ? new List<BaseItem>() : PinnedFor(tc);
-            int share = RandomPick.PinnedShare(rows, tc, pinned.Count);
+            int share = RandomPick.PinnedShare(rows, tc, pinned);
             bool addPinned = rows.Count == 0 || !rows.Contains(tc) || ReferenceEquals(rows[0], tc);
             var r = RandomPick.Apply(tc, config, pool, pinned, share, addPinned, RunGate.ScheduleNow);
             if (record && r.Random && _preview == null)
@@ -7068,6 +7138,28 @@ namespace HomeScreenCompanion
             return item => ItemMatchesMediaInfo(item, tagConfig, false, seriesEpisodeCache, personCache, userDataCache,
                 mediaInfoCache.TryGetValue(item.InternalId, out var ci) ? ci : (CachedMediaInfo?)null,
                 preloadedUsers, seriesLastPlayedCache, collectionMembershipCache, seriesEpisodeNamesCache);
+        }
+
+        // The IMDb id of the library's own movie or show with a TMDb id, for a title TMDb gave no answer
+        // for (ListFetcher.AskTmdb). Read from the run's library scan the first time it is asked.
+        private static Func<string, string, string?> LibraryImdb(Dictionary<string, List<BaseItem>> imdbLookup)
+        {
+            var byTmdb = new Lazy<Dictionary<string, string?>>(() =>
+            {
+                var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in imdbLookup)
+                    foreach (var item in kv.Value)
+                    {
+                        var type = item is MediaBrowser.Controller.Entities.Movies.Movie ? "movie" : item is MediaBrowser.Controller.Entities.TV.Series ? "show" : null;
+                        var tmdb = type == null ? null : item.GetProviderId("Tmdb");
+                        if (string.IsNullOrEmpty(tmdb)) continue;
+                        // Two IMDb ids for one TMDb id: not known which one is right.
+                        var key = type + "|" + tmdb;
+                        map[key] = map.TryGetValue(key, out var had) && !string.Equals(had, kv.Key, StringComparison.OrdinalIgnoreCase) ? null : kv.Key;
+                    }
+                return map;
+            });
+            return (tmdb, type) => byTmdb.Value.TryGetValue(type + "|" + tmdb, out var imdb) ? imdb : null;
         }
 
         // An external list entry counts toward the Limit when a usable copy of it is in the library.
@@ -7210,7 +7302,7 @@ namespace HomeScreenCompanion
                 }
                 else
                 {
-                    var ud = _userDataManager?.GetUserData(user, ep);
+                    var ud = RecordOf(user, ep);
                     lpDate = ud?.LastPlayedDate;
                     if (userDataCache != null)
                         userDataCache[epKey] = ud == null ? (false, (DateTimeOffset?)null, 0) : (ud.Played, ud.LastPlayedDate, ud.PlayCount);
@@ -7399,6 +7491,23 @@ namespace HomeScreenCompanion
             };
         }
 
+        // The resolution in a video stream's DisplayTitle as a word, for a top-list copy's name (TopListVersionName); "" when not known.
+        internal static string ResolutionName(string? displayTitle)
+        {
+            var info = new CachedMediaInfo();
+            ApplyResolution(ref info, displayTitle);
+            switch (ResolutionRank(info))
+            {
+                case 7: return "8K";
+                case 5: return "4K";
+                case 4: return "1440p";
+                case 3: return "1080p";
+                case 2: return "720p";
+                case 1: return "SD";
+                default: return "";
+            }
+        }
+
         private static void SetResolutionRank(ref CachedMediaInfo i, int rank)
         {
             i.Is8k = rank == 7; i.Is4k = rank == 5; i.Is1440 = rank == 4; i.Is1080 = rank == 3; i.Is720 = rank == 2; i.IsSd = rank == 1;
@@ -7442,24 +7551,24 @@ namespace HomeScreenCompanion
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); return empty; }
                 if (episodes.Count == 0) return empty;
 
-                var byId = episodes.ToDictionary(e => e.InternalId);
                 var info = new Dictionary<long, CachedMediaInfo>();
                 CachedMediaInfo InfoOf(BaseItem e) => info.TryGetValue(e.InternalId, out var ci) ? ci : (info[e.InternalId] = ExtractMediaInfo(e));
 
-                // One entry per episode: the episode and its versions in this show.
+                // One entry per episode: the episode and its versions in this show. Versions are the
+                // episodes with the same PresentationUniqueKey: that is all Video.GetAlternateVersionIds
+                // asks the database for, one question per episode (LAN 2026-12-27: 3 s for 162,000).
+                var versions = episodes.Where(e => !string.IsNullOrEmpty(e.PresentationUniqueKey))
+                    .GroupBy(e => e.PresentationUniqueKey, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
                 var units = new List<CachedMediaInfo>();
                 var seen = new HashSet<long>();
                 foreach (var ep in episodes)
                 {
                     if (!seen.Add(ep.InternalId)) continue;
                     var group = new List<BaseItem> { ep };
-                    try
-                    {
-                        if (ep is Video v)
-                            foreach (var id in v.GetAlternateVersionIds())
-                                if (byId.TryGetValue(id, out var other) && seen.Add(id)) group.Add(other);
-                    }
-                    catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+                    // An episode without a season or episode number has no versions (Emby's own rule).
+                    if (ep.IndexNumber.HasValue && ep.ParentIndexNumber.HasValue && !string.IsNullOrEmpty(ep.PresentationUniqueKey))
+                        foreach (var other in versions[ep.PresentationUniqueKey])
+                            if (seen.Add(other.InternalId)) group.Add(other);
 
                     var u = new CachedMediaInfo { AudioLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase) };
                     int best = 0;
@@ -8780,7 +8889,7 @@ namespace HomeScreenCompanion
             foreach (var item in items.Where(i => i is MediaBrowser.Controller.Entities.Movies.Movie).OrderBy(i => i.InternalId))
             {
                 if (!seenIds.Add(item.InternalId)) continue;
-                var key = VersionKey(item);
+                var key = FilmKey(item);
                 if (key == null) continue;
                 if (!byKey.TryGetValue(key, out var list)) byKey[key] = list = new List<BaseItem>();
                 list.Add(item);
@@ -8802,6 +8911,20 @@ namespace HomeScreenCompanion
             return !string.IsNullOrEmpty(imdb) ? "imdb:" + imdb
                 : !string.IsNullOrEmpty(item.PresentationUniqueKey) ? "puk:" + item.PresentationUniqueKey : null;
         }
+
+        // The items were read when the run started: a film may have been merged since (BestCopy.Link).
+        private void SaveTags(BaseItem item)
+        {
+            BestCopy.KeepVersionKey(item, _libraryManager);
+            GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null));
+        }
+
+        /// <summary>
+        /// VersionKey where one copy per film is chosen (collection, ranked collection, top-list): the
+        /// versions a hand-picked or pinned film came in with are that film, also when one of them has
+        /// another IMDb id or none (TitleRefs.FilmOf, as in the playlist and PopularityCounter.FilmKeys).
+        /// </summary>
+        internal static string? FilmKey(BaseItem item) => VersionKey(TitleRefs.FilmOf(item));
 
         // A playlist or collection holds one version of a film; its other versions count as members too,
         // so a "Playlist:" / "Collection:" rule (or its "not in" form) treats the film as a whole.
@@ -9239,7 +9362,7 @@ namespace HomeScreenCompanion
                 if (string.IsNullOrWhiteSpace(tl.TagName)) continue;
                 if (onlyTag != null && !string.Equals(tl.TagName, onlyTag, StringComparison.OrdinalIgnoreCase)) continue;
                 if (ShowTopList.IsShows(tl)) continue;
-                if (!managedTagNames.Contains(tl.TagName)) continue;
+                if (!managedTagNames.Contains(tl.TagName)) { SyncManualMovieCopies(tl, topListsPath, origLookup, cancellationToken); continue; }
 
                 var sanitized = SanitizeTopListFolderName(tl.TagName);
                 var folderPath = Path.Combine(topListsPath, sanitized);
@@ -9301,21 +9424,22 @@ namespace HomeScreenCompanion
 
                 // A film in the chosen libraries more than once: its first copy, or with "Prioritize
                 // high quality" its best (BestCopy), at the first one's place.
-                if (BestCopy.Enabled) items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
+                items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var selected = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                // Folder: the film's own ("Title (Year)"); Files: the path of its files there without
+                // extension (TopListFiles.Places).
+                var chosen = new List<(string Folder, BaseItem Film)>();
                 foreach (var item in items)
                 {
+                    if (effectiveMaxItems > 0 && chosen.Count >= effectiveMaxItems) break;
                     if (string.IsNullOrEmpty(item.Path)) continue;
-                    var baseName = SanitizeTopListFolderName(item.Name);
-                    if (item.ProductionYear.HasValue && item.ProductionYear > 0)
-                        baseName += $" ({item.ProductionYear})";
-                    if (!seenKeys.Add(baseName)) continue;
-                    selected.Add((baseName, item.Path, item));
+                    var filmFolder = TopListFiles.FolderName(item);
+                    if (!seenKeys.Add(filmFolder)) continue;
+                    chosen.Add((filmFolder, item));
                 }
-
-                if (effectiveMaxItems > 0 && selected.Count > effectiveMaxItems)
-                    selected = selected.Take(effectiveMaxItems).ToList();
+                var places = TopListFiles.Places(folderPath, SourceTopLists.TitleOf(tl), chosen,
+                    m => _log.Info($"Top-list '{tl.TagName}': {m}"), cancellationToken);
+                var selected = chosen.Select(c => (c.Folder, Files: places[c.Folder], Item: c.Film)).ToList();
 
                 int digits = Math.Max(2, selected.Count.ToString().Length);
                 int count = 0;
@@ -9330,19 +9454,18 @@ namespace HomeScreenCompanion
                 bool own = tlLib != null && long.TryParse(tlLib.ItemId, out tlLibId);
                 if (own)
                 {
-                    RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib!.Name, RankedCollections.MovieTypes, "Top-list library", _log);
+                    RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib!.Name, RankedCollections.MovieTypes, "Top-list library", _log, excludeFromSearch: true);
                     TopListCopies.Begin(folderPath);
                 }
                 try
                 {
                 // Only files that changed are written (and the ones no longer in the list removed):
                 // each changed file is work for Emby's refresh of the library.
-                var pendingNew = new List<(string BaseName, string FilePath, BaseItem Item)>();
+                var pendingNew = new List<(string Folder, string Files, BaseItem Item)>();
                 // An nfo or .strm changed: Emby has to read the folder again (badge images alone
                 // are applied to the copies directly).
                 bool metaChanged = false;
-                var changedBases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var wantedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var changedCopies = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // by .strm path
                 var tempDir = Path.Combine(Path.GetTempPath(), "hsc_" + Guid.NewGuid().ToString("N"));
                 var stageDir = Path.Combine(tempDir, "stage");
                 Directory.CreateDirectory(stageDir);
@@ -9362,35 +9485,34 @@ namespace HomeScreenCompanion
                         var sortPrefix = count.ToString().PadLeft(digits, '0');
                         // No rank in the nfo when the run owns the folder: the rank is set as the
                         // copy's SortName (TopListCopies.Prepare), so a reorder rewrites no nfo.
-                        bool changed = ShowTopList.WriteIfChanged(Path.Combine(folderPath, entry.BaseName + ".nfo"),
+                        // What the film has under an old name (before 4.10.1, or another quality).
+                        TopListFiles.MoveOld(folderPath, entry.Folder, entry.Files, strmToo: false);
+                        Directory.CreateDirectory(Path.GetDirectoryName(entry.Files)!);
+                        bool changed = ShowTopList.WriteIfChanged(entry.Files + ".nfo",
                             HomeScreenCompanionService.BuildTopListNfo(entry.Item, own ? null : sortPrefix));
                         if (changed) metaChanged = true;
                         var rx = rankExtras.TryGetValue(entry.Item.Id, out var _rx) ? _rx : null;
                         var sig = RenderSignature(entry.Item, count, badgeStyle, rx);
-                        newSigs[entry.BaseName] = sig;
-                        bool drawn = renderSigs.TryGetValue(entry.BaseName, out var oldSig) && oldSig == sig
-                            && File.Exists(Path.Combine(folderPath, entry.BaseName + ".jpg"));
+                        newSigs[entry.Folder] = sig;
+                        bool drawn = renderSigs.TryGetValue(entry.Folder, out var oldSig) && oldSig == sig
+                            && File.Exists(entry.Files + ".jpg");
                         if (!drawn)
                         {
                             // Drawn aside first, copied in only when different.
-                            var stageBase = Path.Combine(stageDir, entry.BaseName);
+                            var stageBase = Path.Combine(stageDir, entry.Folder);
                             HomeScreenCompanionService.WriteRankedImages(
                                 entry.Item, count, stageBase, badgeStyle, tempDir,
                                 _httpClient, _providerManager, _libraryManager, _fileSystem, m => _log.Warn(m), rx);
                             foreach (var suffix in new[] { ".jpg", "-thumb.jpg" })
-                                if (ShowTopList.CopyIfChanged(stageBase + suffix, Path.Combine(folderPath, entry.BaseName + suffix))) changed = true;
+                                if (ShowTopList.CopyIfChanged(stageBase + suffix, entry.Files + suffix)) changed = true;
                         }
-                        foreach (var suffix in new[] { ".jpg", "-thumb.jpg" })
-                            wantedFiles.Add(entry.BaseName + suffix);
                         // .strm last: Emby creates the item the moment it sees the .strm — the nfo and
                         // badged images must already be there. A new title's .strm waits for its
                         // slice (below) when the run owns the folder.
-                        var strmFile = Path.Combine(folderPath, entry.BaseName + ".strm");
+                        var strmFile = entry.Files + ".strm";
                         if (own && !File.Exists(strmFile)) pendingNew.Add(entry);
-                        else if (ShowTopList.WriteIfChanged(strmFile, entry.FilePath)) { changed = true; metaChanged = true; }
-                        wantedFiles.Add(entry.BaseName + ".nfo");
-                        wantedFiles.Add(entry.BaseName + ".strm");
-                        if (changed) changedBases.Add(entry.BaseName);
+                        else if (ShowTopList.WriteIfChanged(strmFile, entry.Item.Path)) { changed = true; metaChanged = true; }
+                        if (changed) changedCopies.Add(strmFile);
                     }
                 }
                 finally
@@ -9403,20 +9525,13 @@ namespace HomeScreenCompanion
                     _jsonSerializer.SerializeToFile(newSigs, renderFile);
                 }
                 catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                int removedFiles = 0;
-                foreach (var f in Directory.GetFiles(folderPath))
-                {
-                    var ext = Path.GetExtension(f);
-                    if (!ext.Equals(".strm", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".nfo", StringComparison.OrdinalIgnoreCase)
-                        && !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) continue;
-                    if (wantedFiles.Contains(Path.GetFileName(f))) continue;
-                    try { File.Delete(f); removedFiles++; if (!ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) metaChanged = true; } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
-                }
+                var (removedFiles, removedMeta) = TopListFiles.CleanUp(folderPath, places.Values);
+                if (removedMeta) metaChanged = true;
 
                 if (!own)
                 {
                     // No library yet (EnsureLibraries makes and scans it), or one HSC did not find.
-                    if (changedBases.Count > 0 || removedFiles > 0)
+                    if (changedCopies.Count > 0 || removedFiles > 0)
                     {
                         try { _libraryMonitor?.ReportFileSystemChanged(folderPath); }
                         catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
@@ -9424,9 +9539,10 @@ namespace HomeScreenCompanion
                 }
                 else
                 {
-                    var strmPaths = new Dictionary<string, (string Rank, BaseItem Film)>(StringComparer.OrdinalIgnoreCase);
+                    // A new version name can differ in upper and lower case only: another file, except on Windows.
+                    var strmPaths = new Dictionary<string, (string Rank, BaseItem Film)>(Path.DirectorySeparatorChar == '/' ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
                     for (int si = 0; si < selected.Count; si++)
-                        strmPaths[Path.Combine(folderPath, selected[si].BaseName + ".strm")] = ((si + 1).ToString().PadLeft(digits, '0'), selected[si].Item);
+                        strmPaths[selected[si].Files + ".strm"] = ((si + 1).ToString().PadLeft(digits, '0'), selected[si].Item);
 
                     // Copies of films that left the list go straight away.
                     foreach (var stale in TopListCopiesIn(folderPath).Where(c => !strmPaths.ContainsKey(c.Path)))
@@ -9447,7 +9563,7 @@ namespace HomeScreenCompanion
                         cancellationToken.ThrowIfCancellationRequested();
                         int take = Math.Min(GentleMode.BatchSize, pendingNew.Count);
                         foreach (var w in pendingNew.Take(take))
-                            ShowTopList.WriteIfChanged(Path.Combine(folderPath, w.BaseName + ".strm"), w.FilePath);
+                            ShowTopList.WriteIfChanged(w.Files + ".strm", w.Item.Path);
                         pendingNew.RemoveRange(0, take);
                         written += take;
                         needRefresh = false;
@@ -9468,7 +9584,7 @@ namespace HomeScreenCompanion
                     // Not indexed in time: the rest is written now and Emby adds it later (the
                     // real-time handler prepares those copies).
                     foreach (var w in pendingNew)
-                        ShowTopList.WriteIfChanged(Path.Combine(folderPath, w.BaseName + ".strm"), w.FilePath);
+                        ShowTopList.WriteIfChanged(w.Files + ".strm", w.Item.Path);
                     if (timedOut)
                     {
                         _log.Warn($"Top-list '{tl.TagName}': Emby is still adding its copies — the next sync finishes them");
@@ -9477,7 +9593,7 @@ namespace HomeScreenCompanion
                     }
 
                     // Every copy: rank, badged images, the film's text, media info and cast, merged
-                    // with the film. A copy that is already right costs reads only.
+                    // with the film (or not: "Merge top-list movies"). A copy that is already right costs reads only.
                     int preparedWrites = 0;
                     foreach (var li in TopListCopiesIn(folderPath))
                     {
@@ -9488,7 +9604,7 @@ namespace HomeScreenCompanion
                         // with the copy it plays (the best one), so its watched state goes with that file.
                         var mergeWith = !BestCopy.Enabled && !string.IsNullOrEmpty(imdb) && origLookup.TryGetValue(imdb, out var orig) ? orig : want.Film;
                         int writes = TopListCopies.Prepare(li, want.Film, mergeWith, want.Rank,
-                            changedBases.Contains(Path.GetFileNameWithoutExtension(li.Path)),
+                            changedCopies.Contains(li.Path),
                             _libraryManager, _providerManager, _fileSystem, m => _log.Warn(m), m => _log.Debug(m), cancellationToken);
                         preparedWrites += writes;
                         if (writes > 0) GentleMode.Wrote(cancellationToken, writes);
@@ -9544,6 +9660,62 @@ namespace HomeScreenCompanion
             catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
 
+        // A manual movie list: its files, titles and order are the page's (PrepareManualFolder) and are
+        // left as they are, except for their names (TopListFiles.Rename). Its library gets the options every list's library has, and the copies Emby
+        // has get their film's details, as a source list's copies (one that is right costs reads only).
+        private void SyncManualMovieCopies(TopListHomeSection tl, string topListsPath, Dictionary<string, BaseItem> origLookup, CancellationToken cancellationToken)
+        {
+            var folderPath = Path.Combine(topListsPath, SanitizeTopListFolderName(tl.TagName));
+            if (!UseTopListLibraryOptions(folderPath)) return;
+            int writes = 0;
+            TopListCopies.Begin(folderPath);
+            try
+            {
+                // Copies with a new name are new items to Emby: the old ones go, the library is read once.
+                if (TopListFiles.Rename(folderPath, SourceTopLists.TitleOf(tl), path => _libraryManager.FindByPath(path, false),
+                    m => _log.Info($"Top-list '{tl.TagName}': {m}"), cancellationToken))
+                {
+                    foreach (var stale in TopListCopiesIn(folderPath).Where(c => !File.Exists(c.Path)))
+                    {
+                        try { GentleMode.Timed("top-list copy delete", () => _libraryManager.DeleteItem(stale, new DeleteOptions { DeleteFileLocation = false })); }
+                        catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
+                        GentleMode.Wrote(cancellationToken);
+                    }
+                    RefreshTopListFolder(folderPath);
+                    var lib = RankedCollections.LibraryFor(_libraryManager, folderPath);
+                    if (lib != null && long.TryParse(lib.ItemId, out var libId)
+                        && !RankedCollections.WaitForCopiesAsync(_providerManager, _libraryManager, libId, folderPath, TopListFiles.Strms(folderPath).Length, 0, TimeSpan.FromSeconds(90), cancellationToken).GetAwaiter().GetResult())
+                        _log.Warn($"Top-list '{tl.TagName}': Emby is still adding its copies — the next sync finishes them");
+                }
+                foreach (var li in TopListCopiesIn(folderPath))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var film = TopListCopies.FilmOf(li, _libraryManager);
+                    if (film == null || !TopListCollectionMirror.IsOriginal(film)) continue;
+                    // Merged with the same film as a source list's copy (see SyncTopListFolders).
+                    var imdb = li.GetProviderId("Imdb");
+                    var mergeWith = !BestCopy.Enabled && !string.IsNullOrEmpty(imdb) && origLookup.TryGetValue(imdb, out var orig) ? orig : film;
+                    int n = TopListCopies.Prepare(li, film, mergeWith, TopListFiles.RankIn(li.Path), false,
+                        _libraryManager, _providerManager, _fileSystem, m => _log.Warn(m), m => _log.Debug(m), cancellationToken);
+                    writes += n;
+                    if (n > 0) GentleMode.Wrote(cancellationToken, n);
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { _log.Warn($"Top-list '{tl.TagName}': its copies could not be brought in line with their films: {ex.Message}"); }
+            finally { TopListCopies.End(folderPath); }
+            if (writes > 0) _log.Debug($"  Top-list '{tl.TagName}': copies brought in line with their films ({RunLog.Plural(writes, "write")})");
+        }
+
+        // The options of a movie list's library (RankedCollections.UseHscLibraryOptions); false when it has none.
+        private bool UseTopListLibraryOptions(string folderPath)
+        {
+            var lib = RankedCollections.LibraryFor(_libraryManager, folderPath);
+            if (lib == null || !long.TryParse(lib.ItemId, out var libId)) return false;
+            RankedCollections.UseHscLibraryOptions(_libraryManager, libId, lib.Name, RankedCollections.MovieTypes, "Top-list library", _log, excludeFromSearch: true);
+            return true;
+        }
+
         // The movie copies Emby has indexed in a top-list folder.
         private List<BaseItem> TopListCopiesIn(string folderPath)
         {
@@ -9562,6 +9734,7 @@ namespace HomeScreenCompanion
         // new members and order. Only changed files are touched (see ShowTopList.WriteFolder).
         private void SyncShowTopListFolders(PluginConfiguration config, string topListsPath, HashSet<string> managedTagNames, string? onlyTag = null)
         {
+            var written = new List<string>();
             foreach (var tl in (config.TopLists ?? new List<TopListHomeSection>()).Where(ShowTopList.IsShows))
             {
                 if (string.IsNullOrWhiteSpace(tl.TagName)) continue;
@@ -9606,7 +9779,7 @@ namespace HomeScreenCompanion
 
                     var tlLib = RankedCollections.LibraryFor(_libraryManager, folderPath);
                     if (tlLib != null && long.TryParse(tlLib.ItemId, out var tlLibId))
-                        RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib.Name, RankedCollections.ShowTypes, "Top-list library", _log);
+                        RankedCollections.UseHscLibraryOptions(_libraryManager, tlLibId, tlLib.Name, RankedCollections.ShowTypes, "Top-list library", _log, excludeFromSearch: true);
                     int changesBefore = ShowTopList.Changes;
                     var count = ShowTopList.WriteFolder(folderPath, series, badgeStyle,
                         _libraryManager, _jsonSerializer, _httpClient, _providerManager, _fileSystem, m => _log.Warn(m),
@@ -9614,6 +9787,7 @@ namespace HomeScreenCompanion
                     // One refresh of the library when a file changed (Emby does not watch the folder).
                     if (ShowTopList.Changes != changesBefore) RefreshTopListFolder(folderPath);
                     ShowTopList.ApplyIndexed(folderPath, _libraryManager, _jsonSerializer);
+                    written.Add(folderPath);
                     _log.Ok($"Top-list '{tl.TagName}': {RunLog.Plural(count, "show")} synced to its library folder");
                 }
                 catch (Exception ex)
@@ -9621,11 +9795,14 @@ namespace HomeScreenCompanion
                     _log.Warn($"Top-list '{tl.TagName}': shows could not be synced — {ex.Message}");
                 }
             }
+            // The copies' watched status, once for all lists: it reads every user's data, and a show is
+            // often in several lists.
+            try { ShowCopyStatus.Reconcile(written); } catch (Exception swallowed) { PluginLog.Swallowed(swallowed); }
         }
 
         // What a top-list title's badged images are drawn from: its source images (path and date),
         // its rank, the list's look and the extras (movement, weeks, plays).
-        private static string RenderSignature(BaseItem item, int rank, string look, RankExtras? extras)
+        internal static string RenderSignature(BaseItem item, int rank, string look, RankExtras? extras)
         {
             var images = item.ImageInfos ?? Array.Empty<ItemImageInfo>();
             string Src(ImageType t) => images.FirstOrDefault(i => i.Type == t) is ItemImageInfo ii ? ii.Path + "@" + ii.DateModified.Ticks : "";
@@ -9633,11 +9810,6 @@ namespace HomeScreenCompanion
                 extras == null ? "" : $"{extras.Move}/{extras.Weeks}/{extras.Plays}/{extras.Show}");
         }
 
-        private static string SanitizeTopListFolderName(string name)
-        {
-            var invalid = Path.GetInvalidFileNameChars();
-            var safe = new string((name ?? "unknown").Select(c => Array.IndexOf(invalid, c) >= 0 ? '_' : c).ToArray()).Trim('.');
-            return string.IsNullOrWhiteSpace(safe) ? "unknown" : safe;
-        }
+        private static string SanitizeTopListFolderName(string name) => TopListFiles.SafeName(name);
     }
 }

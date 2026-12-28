@@ -142,8 +142,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var e in ShowTopList.ReadManifest(folder, json))
                         {
-                            if (!Guid.TryParse(e.SeriesId, out var g)) continue;
-                            var series = lm.GetItemById(g);
+                            var series = ShowTopList.OriginalOf(e, lm);
                             if (series != null) Add(series, e.Rank, label, size, corner);
                         }
                         continue;
@@ -166,19 +165,15 @@ namespace HomeScreenCompanion
                         }
                     }
 
-                    foreach (var strm in Directory.GetFiles(folder, "*.strm"))
+                    // Only a manual list has the ranks in its nfo files; a source's list keeps them in its history.
+                    var ranks = TopListHistory.Ranks(tl.TagName, json);
+                    foreach (var strm in TopListFiles.Strms(folder))
                     {
-                        int rank = int.MaxValue;
                         try
                         {
-                            var nfo = Path.Combine(folder, Path.GetFileNameWithoutExtension(strm) + ".nfo");
-                            if (File.Exists(nfo))
-                            {
-                                var match = Regex.Match(File.ReadAllText(nfo), @"<sorttitle>(\d+)</sorttitle>");
-                                if (match.Success) rank = int.Parse(match.Groups[1].Value);
-                            }
-                            if (rank == int.MaxValue) continue;
                             if (!byPath!.TryGetValue(File.ReadAllText(strm).Trim(), out var movie)) continue;
+                            if (!int.TryParse(TopListFiles.RankIn(strm), out var rank)
+                                && !ranks.TryGetValue(movie.Id.ToString("N"), out rank)) continue;
                             var key = KeyOf(movie);
                             if (key != null && byKey!.TryGetValue(key, out var versions))
                                 foreach (var v in versions) Add(v, rank, label, size, corner);

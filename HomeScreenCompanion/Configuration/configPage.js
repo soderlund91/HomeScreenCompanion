@@ -708,7 +708,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function getUrlRowHtml(value, limit) {
         var val = value || '';
         var lim = limit !== undefined ? limit : 0;
-        var note = mdblistFilterNote(val);
+        var note = mdblistUrlNote(val);
         return `
             <div class="url-row" style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px;">
                 <div style="flex-grow:1;">
@@ -723,6 +723,18 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 <div class="url-filter-note fieldDescription" style="display:${note ? 'block' : 'none'}; flex-basis:100%; margin-top:-6px; color:var(--hsc-warning-text);"><i class="md-icon" style="font-size:1em; vertical-align:-2px; margin-right:4px;">warning</i><span>${escapeHtml(note)}</span></div>
             </div>`;
     }
+
+    // A link to MDBList's search page (a saved filter, ?preset=163656, or any other search) opens only on
+    // MDBList's own website: the server never reads it (ListFetcher.IsMdblistSearch, same test).
+    function mdblistSearchNote(url) {
+        var u;
+        try { u = new URL((url || '').trim()); } catch (e) { return ''; }
+        if (!/^(www\.)?mdblist\.com$/i.test(u.hostname) || !/^\/(movies|shows)\/*$/i.test(u.pathname)) return '';
+        return 'This link is a search on MDBList, not a list, so the plugin cannot read it. On MDBList, save the search as a dynamic list with Create List, and paste that list\'s address (mdblist.com/lists/…) here.';
+    }
+
+    // The warning under an MDBList URL, or ''.
+    function mdblistUrlNote(url) { return mdblistSearchNote(url) || mdblistFilterNote(url); }
 
     // MDBList's JustWatch chart page takes filters (?locale=de_DE&rank=7...), but its JSON feed and
     // API ignore them and always give the default chart. Returns the warning for such a URL, else ''.
@@ -744,7 +756,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function updateMdblistFilterNote(uRow) {
         var el = uRow && uRow.querySelector('.url-filter-note');
         if (!el) return;
-        var note = mdblistFilterNote(uRow.querySelector('.txtTagUrl').value);
+        var note = mdblistUrlNote(uRow.querySelector('.txtTagUrl').value);
         el.querySelector('span').textContent = note;
         el.style.display = note ? 'block' : 'none';
     }
@@ -853,8 +865,6 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     function advInUse(el) {
         var kind = el.getAttribute('data-adv') || '';
         if (kind === 'check') return !!el.querySelector('input[type="checkbox"]:checked');
-        // A checkbox that is on by default: in use when it is switched off.
-        if (kind === 'check-on') return !!el.querySelector('input[type="checkbox"]:not(:checked)');
         if (kind === 'text') return !!((el.querySelector('input[type="text"]') || {}).value || '').trim();
         // The AI system prompt: in use when it is not the default (empty = default).
         if (kind === 'sysprompt') {
@@ -3235,10 +3245,15 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 var have = {};
                 items.forEach(function (m) { have[m.Id] = true; if (m.CurrentId) have[m.CurrentId] = true; });
                 results.innerHTML = hits.map(function (i) {
-                    var added = have[i.Id];
-                    return '<div class="manualSearchHit" data-id="' + esc(i.Id) + '" data-name="' + esc(i.Name) + '" data-year="' + esc(i.ProductionYear || '') + '" data-type="' + esc(i.Type) + '"' +
+                    // A film's merged versions are one hit (the source tags them all): added when any of them is.
+                    var versions = i.VersionIds && i.VersionIds.length ? i.VersionIds : [i.Id];
+                    var added = versions.some(function (id) { return have[id]; });
+                    // Only a title that shows more than once (not merged) has these, to tell the hits apart.
+                    var where = [i.Library, i.Resolution].filter(function (s) { return !!s; }).join(' · ');
+                    return '<div class="manualSearchHit" data-id="' + esc(i.Id) + '" data-versions="' + esc(versions.join(',')) + '" data-name="' + esc(i.Name) + '" data-year="' + esc(i.ProductionYear || '') + '" data-type="' + esc(i.Type) + '"' +
                         ' style="display:flex;gap:8px;padding:7px 12px;cursor:pointer;font-size:0.9em;border-bottom:1px solid rgba(128,128,128,0.12);' + (added ? 'opacity:0.42;pointer-events:none;' : '') + '">' +
                         '<span style="flex:1;">' + esc(i.Name) + (i.ProductionYear ? ' (' + i.ProductionYear + ')' : '') + (added ? ' <span style="font-size:0.8em;">(already added)</span>' : '') + '</span>' +
+                        (where ? '<span style="font-size:0.8em;opacity:0.6;">' + esc(where) + '</span>' : '') +
                         '<span style="font-size:0.8em;opacity:0.6;">' + kind(i.Type) + '</span></div>';
                 }).join('');
                 results.style.display = 'block';
@@ -3257,7 +3272,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var hit = e.target.closest('.manualSearchHit');
             if (!hit) return;
             e.preventDefault();
-            if (items.some(function (m) { return m.Id === hit.dataset.id || m.CurrentId === hit.dataset.id; })) return;
+            var versions = (hit.dataset.versions || hit.dataset.id).split(',');
+            if (items.some(function (m) { return versions.indexOf(m.Id) >= 0 || (m.CurrentId && versions.indexOf(m.CurrentId) >= 0); })) return;
             items.push({ Id: hit.dataset.id, Name: hit.dataset.name, Year: hit.dataset.year ? parseInt(hit.dataset.year, 10) : null, Type: hit.dataset.type });
             input.value = '';
             results.style.display = 'none';
@@ -3631,10 +3647,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             'LocalCollection':   { icon: 'folder_special',  title: 'Local Collection' },
             'LocalPlaylist':     { icon: 'playlist_play',   title: 'Local Playlist' },
             'Manual':            { icon: 'format_list_numbered', title: 'Manual List' },
-            'NextWatch':         { icon: 'recommend',       title: 'Personal: Your Next Watch' },
+            'NextWatch':         { icon: 'recommend',       title: 'Your Next Watch' },
             'RotatingExisting':  { icon: 'autorenew',       title: 'Rotating from existing' },
             'MediaInfo':         { icon: 'tune',            title: 'Smart Playlist' },
-                'AI':              { icon: 'auto_awesome',   title: 'AI created lists' }
+                'AI':              { icon: 'auto_awesome',   title: 'AI created list' }
         };
         var e = map[st];
         if (!e) return '';
@@ -4528,6 +4544,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     '<input is="emby-input" class="txtTopListMax" type="number" value="' + (Math.max(0, tc.TopListMaxItems || 0)) + '" min="0" style="width:90px;" />' +
                     '<span style="font-size:0.8em;opacity:0.5;">0 = all</span>' +
                 '</div>' +
+                '<div class="tl-max-note hsc-callout warning" style="display:none;margin:-4px 0 14px;"></div>' +
                 '<div class="tl-badge-host"><em style="opacity:0.5">Loading badges...</em></div>' +
                 '<div class="hsc-callout warning" style="margin-top:6px;"><i class="md-icon">warning</i>' +
                     '<span><strong>Library access is not checked per title.</strong> A top-list gets a library of its own, and every user it is shown to gets access to that library. Its titles come from the libraries you choose, so those users can see and play them even if they otherwise have no access to those libraries.</span>' +
@@ -4643,9 +4660,76 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
+    // Max titles for top-list. A new list starts at 100 (owner 2026-12-27); lists already saved,
+    // copied or pasted keep their value (0 = all). Above TOPLIST_LONG titles, or without any limit,
+    // a note under the field says that long lists make every sync slow.
+    var TOPLIST_NEW_MAX = 100, TOPLIST_LONG = 200;
+
+    // The most titles the source itself can give (its own Max items), 0 = no limit.
+    function sourceMaxOf(row) {
+        var type = (row.querySelector('.selSourceType') || {}).value || '';
+        var num = function (el) { return Math.max(0, parseInt((el || {}).value, 10) || 0); };
+        if (type === 'Manual') {
+            var picked = readManualIds(row).length, cap = readManualLimit(row);
+            return cap > 0 ? Math.min(cap, picked) : picked;
+        }
+        if (type === 'MediaInfo') return num(row.querySelector('.txtMediaInfoLimit'));
+        if (type === 'AI') return num(row.querySelector('.txtAiLimit'));
+        // Several lists add up; one without a limit means no limit.
+        var limits = Array.from(row.querySelectorAll(type === 'External' ? '.txtUrlLimit' : '.txtLocalLimit')).map(num);
+        return limits.length && limits.every(function (n) { return n > 0; }) ? limits.reduce(function (a, b) { return a + b; }, 0) : 0;
+    }
+
+    function topListMaxNoteHtml(max, sourceMax) {
+        var most = max > 0 && sourceMax > 0 ? Math.min(max, sourceMax) : (max || sourceMax);
+        if (most > 0 && most <= TOPLIST_LONG) return '';
+        return '<i class="md-icon">warning</i><span>' + (most > 0
+            ? '<strong>This top-list can get up to ' + most.toLocaleString('en-US') + ' titles.</strong> Long top-lists make every sync slower, TV shows most of all.'
+            : '<strong>This top-list has no limit.</strong> In a large library it can get hundreds or thousands of titles, and every sync can take a very long time. Set a max, for example ' + TOPLIST_NEW_MAX + '.') + '</span>';
+    }
+
+    function updateTopListMaxNote(row) {
+        var note = row.querySelector('.toplist-tab .tl-max-note'), input = row.querySelector('.txtTopListMax');
+        if (!note || !input) return;
+        var type = (row.querySelector('.selSourceType') || {}).value;
+        // A Manual List without titles has nothing to warn about yet.
+        var html = !type || (type === 'Manual' && !readManualIds(row).length) ? ''
+            : topListMaxNoteHtml(Math.max(0, parseInt(input.value, 10) || 0), sourceMaxOf(row));
+        if (note.innerHTML !== html) note.innerHTML = html;
+        note.style.display = html ? 'flex' : 'none';
+    }
+
+    // The same note in the dialogs of lists made from a tag (no source: only the list's own max is known).
+    function wireTopListMaxNote(root) {
+        var input = root.querySelector('.tlm-max-items'), note = root.querySelector('.tl-max-note');
+        if (!input || !note) return;
+        var update = function () {
+            var html = topListMaxNoteHtml(Math.max(0, parseInt(input.value, 10) || 0), 0);
+            note.innerHTML = html;
+            note.style.display = html ? 'flex' : 'none';
+        };
+        input.addEventListener('input', update);
+        update();
+    }
+
+    // Create as top-list ticked for a list the server does not have: Max starts at 100. Unticked
+    // again without touching it: back to 0, so the card is as it was loaded.
+    function prefillTopListMax(row, on) {
+        var input = row.querySelector('.txtTopListMax');
+        if (!input) return;
+        if (on && row.dataset.tlSaved !== '1' && input.dataset.edited !== '1' && !(parseInt(input.value, 10) > 0)) {
+            input.value = String(TOPLIST_NEW_MAX);
+            input.dataset.prefilled = '1';
+        } else if (!on && input.dataset.prefilled === '1') {
+            input.value = '0';
+            delete input.dataset.prefilled;
+        }
+    }
+
     function updateTopListTab(row) {
         var tab = row.querySelector('.toplist-tab');
         if (!tab) return;
+        updateTopListMaxNote(row);
         var chk = tab.querySelector('.chkEnableTopList');
         var on = chk.checked;
         var miss = topListMissing(row);
@@ -4732,6 +4816,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var chk = row.querySelector('.chkEnableTopList');
         var tagNote = row.querySelector('.tl-tagnote');
         var tagChk = row.querySelector('.chkEnableTag');
+        prefillTopListMax(row, chk.checked);
         if (!chk.checked) {
             if (tagNote) tagNote.style.display = 'none';
             // Unticked again: Apply Tag comes back if ticking it switched the tag off.
@@ -4849,7 +4934,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 row.querySelector('.advanced-tab').style.display = target === 'advanced' ? 'block' : 'none';
                 row.querySelector('.homescreen-tab').style.display = target === 'homescreen' ? 'block' : 'none';
                 row.querySelector('.playlist-tab').style.display = target === 'playlist' ? 'block' : 'none';
-                if (target === 'homescreen') { initHomeSectionTab(row); initTopListTab(row); }
+                if (target === 'homescreen') { initHomeSectionTab(row); initTopListTab(row); updateTopListMaxNote(row); }
                 if (target === 'playlist') initPlaylistTab(row);
                 var activeTabEl = row.querySelector('.' + target + '-tab');
                 if (activeTabEl) activeTabEl.querySelectorAll('textarea.txtMiValue, textarea.txtTagBlacklist').forEach(function(ta) {
@@ -4874,6 +4959,11 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
         row.addEventListener('input', function (e) {
             if (e.target.classList.contains('txtTagName') || e.target.classList.contains('txtEntryLabel')) updateTopListTab(row);
+            if (e.target.classList.contains('txtTopListMax')) {
+                e.target.dataset.edited = '1';
+                delete e.target.dataset.prefilled;
+            }
+            if (/\btxt\w*(Limit|TopListMax)\b/.test(e.target.className)) updateTopListMaxNote(row);
         });
         row.addEventListener('click', function (e) {
             var link = e.target.closest('.tl-req-link');
@@ -5449,6 +5539,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             if (e.target.closest('.btnRunEntry')) {
                 var entryName = row.querySelector('.txtEntryLabel').value || row.querySelector('.txtTagName').value;
                 if (!entryName) { window.Dashboard.alert('Entry has no name or tag.'); return; }
+                var entryKey = runEntryKey(row);
                 var doRun = function () {
                     var view = row.closest('#HomeScreenCompanionConfigPage');
                     var btn = row.querySelector('.btnRunEntry');
@@ -5463,7 +5554,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     if (dotEl) { dotEl.className = 'status-dot running'; }
                     if (labelEl) labelEl.textContent = 'Running...';
                     if (view) setTimeout(function () { refreshStatus(view); }, 500); // live step (and 1 s polling) right away
-                    postRunEntry(entryName).then(function (result) {
+                    postRunEntry(entryKey).then(function (result) {
                         lbl.textContent = 'Run Group';
                         btn.disabled = false;
                         if (view) { invalidateTagTabs(view); refreshStatus(view); }
@@ -6122,6 +6213,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
 
     // Run Group of one source (its card's button, and Run all groups in folder).
+    // The source a Run Group is for, as the server finds it (HomeScreenCompanionTask.FindEntry): name and
+    // tag with a unit separator, so a source whose name is another source's tag is not run in its place.
+    // An empty Tag Name is saved as the name (rowToFlatTags) and stays empty on the page until it is loaded again.
+    function runEntryKey(row) {
+        var name = row.querySelector('.txtEntryLabel').value || '';
+        return name.trim() + '\x1F' + (row.querySelector('.txtTagName').value || name).trim();
+    }
+
     function postRunEntry(entryName) {
         return fetch(window.ApiClient.getUrl('HomeScreenCompanion/RunEntry'), {
             method: 'POST',
@@ -6150,7 +6249,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             // Read after a possible save: new cards then have their saved names.
             var rows = folderRunRows(head);
             var jobs = rows.map(function (r) {
-                return { row: r, name: r.querySelector('.txtEntryLabel').value || r.querySelector('.txtTagName').value };
+                return { row: r, name: r.querySelector('.txtEntryLabel').value || r.querySelector('.txtTagName').value, key: runEntryKey(r) };
             });
             var btn = head.querySelector('.btnFolderRun'), lbl = btn.querySelector('.btnFolderRunLabel');
             var btnSaveEl = view.querySelector('.btn-save');
@@ -6185,7 +6284,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (!job.name) { skipped++; next(i + 1); return; }
                 var rb = job.row.querySelector('.btnRunEntry');
                 if (rb) rb.querySelector('.btnRunEntryLabel').textContent = 'Running…';
-                postRunEntry(job.name).then(function (result) {
+                postRunEntry(job.key).then(function (result) {
                     if (result.Queued) queued++;
                     else if (result.Success) done.push(job.name);
                     else failed.push(job.name + ': ' + (result.Message || 'failed'));
@@ -6705,6 +6804,177 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         if (boxes.length) boxes[boxes.length - 1].dispatchEvent(new Event('change', { bubbles: true }));
     }
 
+    // ---- User groups (Settings > User groups, owner 2026-12-21) ----
+    // Saved sets of users (Family, Kids …). Every list of user checkboxes gets a row "Add group:"
+    // under Select only: a click ticks the group's users and leaves the other ticks alone, so groups
+    // add up; when all of them are ticked already the link is marked and a click unticks them
+    // (not those also in another marked group, see userGroupKeptByOthers).
+    // Only a shortcut: nothing remembers the group, so changing it later changes no source.
+    // _userGroups is the list as Settings shows it now, saved or not.
+    var _userGroups = [];
+
+    function userGroupLinksHtml() {
+        return '<div class="hsc-user-group-links" style="display:none;"></div>';
+    }
+
+    // Unticking a group leaves the users who are also in another ticked group (one with all its
+    // users ticked): the ticks show which groups are chosen (owner 2026-12-22). ids: the clicked
+    // group's user ids (lower case); gives { userId: name of the other group } for those kept.
+    function userGroupKeptByOthers(ids, boxes) {
+        var keep = {}, self = ids.join(',');
+        var all = boxes.filter(function (b) { return !b.disabled; });
+        _userGroups.forEach(function (g) {
+            var gIds = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
+            if (gIds.join(',') === self) return;
+            var gBoxes = all.filter(function (b) { return gIds.indexOf(String(b.value).toLowerCase()) >= 0; });
+            if (!gBoxes.length || !gBoxes.every(function (b) { return b.checked; })) return;
+            gBoxes.forEach(function (b) { var k = String(b.value).toLowerCase(); if (!keep[k]) keep[k] = g.Name || ''; });
+        });
+        return keep;
+    }
+
+    // Draws one "Add group:" row from _userGroups and the ticks in its list. A group with none of
+    // its users in this list (or only locked ones) is shown dimmed and does nothing.
+    function renderUserGroupLinks(el) {
+        if (!el || !el._ugBoxes) return;
+        if (!_userGroups.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+        var boxes = el._ugBoxes();
+        var names = {};
+        (_hseUsersCache || []).forEach(function (u) { names[String(u.Id).toLowerCase()] = u.Name; });
+        el.innerHTML = '<span style="opacity:0.6;">Add group:</span>' + _userGroups.map(function (g) {
+            var ids = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
+            var mine = boxes.filter(function (b) { return !b.disabled && ids.indexOf(String(b.value).toLowerCase()) >= 0; });
+            var on = mine.length > 0 && mine.every(function (b) { return b.checked; });
+            var nameOf = function (b) { return names[String(b.value).toLowerCase()] || b.dataset.name || ''; };
+            var who = mine.map(nameOf).filter(Boolean).join(', ');
+            var title = !mine.length ? 'None of this group\'s users can be picked here' : 'Tick ' + who;
+            if (on) {
+                var keep = userGroupKeptByOthers(ids, boxes);
+                var off = mine.filter(function (b) { return !keep[String(b.value).toLowerCase()]; }).map(nameOf).filter(Boolean);
+                var stays = mine.filter(function (b) { return keep[String(b.value).toLowerCase()]; })
+                    .map(function (b) { return nameOf(b) + ' (also in ' + keep[String(b.value).toLowerCase()] + ')'; });
+                title = 'All ticked: ' + (off.length ? 'click to untick ' + off.join(', ') : 'all are also in another ticked group') +
+                    (stays.length ? '. Stays ticked: ' + stays.join(', ') : '');
+            }
+            return '<a href="#" class="hsc-user-group-link' + (on ? ' on' : '') + (mine.length ? '' : ' empty') + '" data-ids="' + escapeHtml(ids.join(',')) +
+                '" title="' + escapeHtml(title) + '">' + (on ? '<i class="md-icon">check</i>' : '') + escapeHtml(g.Name || '') + '</a>';
+        }).join('');
+        el.style.display = 'flex';
+    }
+
+    // Wires an "Add group:" row (el) to its list: boxes() gives the list's user checkboxes, without
+    // Select all; listEl is where their change events bubble to. One change event after a click, as
+    // applyUserQuickSelect does, so the list's own listeners (and checkFormState) run once.
+    function wireUserGroupLinks(el, boxes, listEl) {
+        if (!el) return;
+        el._ugBoxes = boxes;
+        el.addEventListener('click', function (e) {
+            var link = e.target.closest('.hsc-user-group-link');
+            if (!link) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var ids = (link.dataset.ids || '').split(',');
+            var mine = boxes().filter(function (b) { return !b.disabled && ids.indexOf(String(b.value).toLowerCase()) >= 0; });
+            if (!mine.length) return;
+            var tick = !mine.every(function (b) { return b.checked; });
+            var keep = tick ? {} : userGroupKeptByOthers(ids, boxes());
+            var flipped = mine.filter(function (b) { return b.checked !== tick && !keep[String(b.value).toLowerCase()]; });
+            flipped.forEach(function (b) { b.checked = tick; });
+            if (flipped.length) flipped[flipped.length - 1].dispatchEvent(new Event('change', { bubbles: true }));
+            renderUserGroupLinks(el);
+        });
+        if (listEl) listEl.addEventListener('change', function () { renderUserGroupLinks(el); });
+        renderUserGroupLinks(el);
+    }
+
+    // After the groups changed in Settings: every user list on the page (and in open dialogs).
+    function refreshAllUserGroupLinks() {
+        document.querySelectorAll('.hsc-user-group-links').forEach(renderUserGroupLinks);
+    }
+
+    // Settings > User groups: one card per group (name, its users in columns, Delete). Drawn when the
+    // users are in; until then readUserGroups gives the groups it was drawn from. Ids of users that
+    // are no longer in Emby stay on the card unseen (so loading the page changes nothing) and are
+    // left out when the page saves.
+    function userGroupCardHtml(g, users) {
+        var ids = (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); });
+        var known = {};
+        var boxes = (users || []).map(function (u) {
+            var id = String(u.Id).toLowerCase();
+            known[id] = true;
+            return '<div class="checkboxContainer"><label><input type="checkbox" is="emby-checkbox" class="chkUserGroupUser" value="' + escapeHtml(u.Id) + '"' +
+                (ids.indexOf(id) >= 0 ? ' checked' : '') + ' /><span>' + escapeHtml(u.Name) + userRatingChipHtml(u) + '</span></label></div>';
+        }).join('');
+        var gone = ids.filter(function (id) { return !known[id]; });
+        return '<div class="hsc-user-group" data-gone="' + escapeHtml(gone.join(',')) + '">' +
+            '<div class="inputContainer"><input is="emby-input" type="text" class="txtUserGroupName" label="Group name" placeholder="Family" value="' + escapeHtml(g.Name || '') + '" /></div>' +
+            '<div class="hsc-ug-users">' + (boxes || '<em style="opacity:0.5">No users found</em>') + '</div>' +
+            '<div class="hsc-ug-foot"><span class="hsc-ug-count"></span>' +
+            '<button type="button" is="emby-button" class="raised hsc-btn-danger btnRemoveUserGroup"><i class="md-icon" style="font-size:1em; margin-right:4px;">delete</i><span>Delete</span></button></div>' +
+            '</div>';
+    }
+
+    function normalizeUserGroups(list) {
+        return (list || []).filter(function (g) { return g; }).map(function (g) {
+            return { Name: g.Name || '', UserIds: (g.UserIds || []).map(function (id) { return String(id).toLowerCase(); }).sort() };
+        });
+    }
+
+    // forComparison keeps the name as typed and the ids of users no longer in Emby, so a page that
+    // was only loaded is never "changed"; a save trims the name and drops those ids.
+    function readUserGroups(view, forComparison) {
+        var box = view.querySelector('#userGroupList');
+        if (!box) return [];
+        if (!box.dataset.loaded) return normalizeUserGroups(box._ugDrawnFrom);
+        return Array.from(box.querySelectorAll('.hsc-user-group')).map(function (card) {
+            var name = (card.querySelector('.txtUserGroupName') || {}).value || '';
+            var ids = Array.from(card.querySelectorAll('.chkUserGroupUser:checked')).map(function (c) { return String(c.value).toLowerCase(); });
+            if (forComparison) ids = ids.concat((card.dataset.gone || '').split(',').filter(Boolean));
+            return { Name: forComparison ? name : name.trim(), UserIds: ids.sort() };
+        });
+    }
+
+    function updateUserGroupCounts(view) {
+        view.querySelectorAll('#userGroupList .hsc-user-group').forEach(function (card) {
+            var n = card.querySelectorAll('.chkUserGroupUser:checked').length;
+            var c = card.querySelector('.hsc-ug-count');
+            if (c) c.textContent = n === 1 ? '1 user' : n + ' users';
+        });
+    }
+
+    // The groups the user lists use: the cards as they are now (named groups only), in their order.
+    function userGroupsChanged(view) {
+        _userGroups = readUserGroups(view, true).filter(function (g) { return g.Name.trim(); })
+            .map(function (g) { return { Name: g.Name.trim(), UserIds: g.UserIds }; });
+        updateUserGroupCounts(view);
+        refreshAllUserGroupLinks();
+    }
+
+    function renderUserGroups(view, groups) {
+        var box = view.querySelector('#userGroupList');
+        if (!box) return;
+        var token = {};
+        box._ugToken = token;
+        box._ugDrawnFrom = normalizeUserGroups(groups);
+        box.dataset.loaded = '';
+        box.innerHTML = '';
+        _userGroups = box._ugDrawnFrom.filter(function (g) { return g.Name.trim(); });
+        getHseUsers().catch(function () { return null; }).then(function (users) {
+            if (box._ugToken !== token || !users) return; // drawn again meanwhile, or no users: keep the saved groups
+            box._ugUsers = users;
+            box.innerHTML = box._ugDrawnFrom.map(function (g) { return userGroupCardHtml(g, users); }).join('');
+            box.dataset.loaded = '1';
+            userGroupsChanged(view);
+        });
+    }
+
+    // Save stops for a group without a name: it could not be shown in the user lists.
+    function userGroupsWithoutName(view) {
+        return Array.from(view.querySelectorAll('#userGroupList .hsc-user-group')).filter(function (card) {
+            return !((card.querySelector('.txtUserGroupName') || {}).value || '').trim();
+        });
+    }
+
     // "Select all" row for a list of user checkboxes. Its checkbox has no value, and the
     // hsc-select-all class keeps it out of every selector that reads the chosen users.
     function buildSelectAllRowHtml(rowClass) {
@@ -6772,8 +7042,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '<i class="md-icon hsc-user-dropdown-caret" style="font-size:1em;margin-left:6px;flex-shrink:0;">expand_more</i>' +
             '</button>' +
             '<div class="filter-dropdown-panel" style="min-width:220px;width:100%;box-sizing:border-box;">' +
-            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0 6px 0;margin-bottom:4px;border-bottom:1px solid var(--line-color);font-size:0.85em;">' +
-            userSelectLinksInnerHtml() + '</div>' +
+            '<div style="padding:2px 0 6px 0;margin-bottom:4px;border-bottom:1px solid var(--line-color);font-size:0.85em;">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;">' + userSelectLinksInnerHtml() + '</div>' +
+            userGroupLinksHtml() + '</div>' +
             rows + '</div>' +
             '</div>';
     }
@@ -6816,6 +7087,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 applyUserQuickSelect(link, Array.from(panel.querySelectorAll('input[type="checkbox"]')));
             });
         });
+        wireUserGroupLinks(panel.querySelector('.hsc-user-group-links'), function () {
+            return Array.from(panel.querySelectorAll(userBoxSelector));
+        }, panel);
         document.addEventListener('click', function closeUserDrop(e) {
             if (!wrapper.isConnected) { document.removeEventListener('click', closeUserDrop); return; }
             if (!panel.contains(e.target) && e.target !== btn) {
@@ -6913,10 +7187,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '</select>' +
             '<div class="hsc-pos-row-wrap" style="margin-top:8px;' + (mode === 'before' || mode === 'after' ? '' : 'display:none;') + '">' +
             '<label' + lbl + '>Row</label>' +
+            '<div class="hsc-pos-ref" style="display:none;"><span>Rows as on the home screen of</span>' +
+            '<select class="hsc-pos-ref-user" aria-label="User whose home screen rows are listed"></select>' +
+            '<span class="hsc-pos-ref-note"></span></div>' +
             '<select is="emby-select" class="hsc-pos-row" style="width:100%;">' +
             '<option value=""' + (key ? '' : ' selected') + '>— Choose a row —</option>' +
             (key ? '<option value="' + escapeHtml(key) + '" selected>' + escapeHtml(hsePositionKeyLabel(key)) + '</option>' : '') +
-            '</select></div>' +
+            '</select>' +
+            '</div>' +
             (desc ? '<div class="fieldDescription">' + desc + '</div>' : '') +
             '</div>';
     }
@@ -6985,39 +7263,110 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         return any;
     }
 
-    // Lists the rows on the user's home screen as choices for Before / After (the row being placed
-    // left out: ownName, its title). The saved choice stays when the list cannot be loaded.
-    function fillPositionRows(root, userId, ownName) {
-        var sel = root && root.querySelector('.hsc-pos-field .hsc-pos-row');
-        if (!sel || !userId) return;
-        var headers = {};
-        var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
-        if (token) headers['X-Emby-Token'] = token;
-        fetch(window.ApiClient.getUrl('HomeScreenCompanion/Hsc/UserSections', { UserId: userId }), { headers: headers })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                var own = typeof ownName === 'function' ? ownName() : ownName;
-                own = (own || '').trim().toLowerCase();
-                var current = sel.value;
-                var rotating = (data && data.RotatingKeys) || {}, ownRow = ownTrackedRowId(root, userId);
-                ((data && data.Sections) || []).forEach(function (s, i) {
-                    if (ownRow && s.Id === ownRow) return;
-                    var rotatingKey = rotating[s.Id];
-                    var key = rotatingKey || hseSectionKey(s);
-                    if (own && key === 'name:' + own) return;
-                    // A row with a hidden title (one space) has no name to show.
-                    var label = rotatingKey ? hsePositionKeyLabel(rotatingKey)
-                        : stripInactive(s.CustomName || '').trim() || (s.Name || '').trim()
-                          || ((s.CustomName ? '(no title) ' : '') + (s.SectionType || ('Row ' + (i + 1))));
-                    var existing = Array.from(sel.options).find(function (o) { return o.value === key; });
-                    if (existing) { existing.textContent = label; return; }
-                    var o = document.createElement('option');
-                    o.value = key; o.textContent = label;
-                    sel.appendChild(o);
+    // Lists the rows on one user's home screen, in that user's order, as choices for Before / After
+    // (the row being placed left out: ownName, its title). Which user is picked above the list,
+    // "Rows as on the home screen of …" (owner 2026-12-22, it was always the first selected user,
+    // so the list was empty when that user had no rows). At first: the logged-in user when they
+    // are selected or no one is, else the first selected user. The user picked here is remembered
+    // in this browser (owner 2026-12-23) and comes first next time, on every card and dialog, as
+    // long as that user still exists. Only a view, not in the config: Position keeps the row's key,
+    // which works for every user. The saved choice stays when the list cannot be loaded, and is
+    // kept (marked) when that user does not have it.
+    var POS_REF_USER_KEY = 'HomeScreenCompanion_PositionRefUser';
+    function fillPositionRows(root, selectedIds, ownName) {
+        var f = root && root.querySelector('.hsc-pos-field');
+        var sel = f && f.querySelector('.hsc-pos-row');
+        if (!sel) return;
+        var ref = f.querySelector('.hsc-pos-ref-user'), refBox = f.querySelector('.hsc-pos-ref');
+        var note = f.querySelector('.hsc-pos-ref-note');
+        function norm(id) { return String(id || '').replace(/-/g, '').toLowerCase(); }
+        var picked = (selectedIds || []).filter(Boolean).map(norm);
+        var me = '';
+        try { me = norm(window.ApiClient.getCurrentUserId()); } catch (e) { }
+        var loads = 0;
+
+        function load(userId) {
+            var mine = ++loads;
+            var headers = {};
+            var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
+            if (token) headers['X-Emby-Token'] = token;
+            fetch(window.ApiClient.getUrl('HomeScreenCompanion/Hsc/UserSections', { UserId: userId }), { headers: headers })
+                .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+                .then(function (data) {
+                    if (mine !== loads) return; // another user was picked meanwhile
+                    var own = typeof ownName === 'function' ? ownName() : ownName;
+                    own = (own || '').trim().toLowerCase();
+                    var current = sel.value;
+                    var curOpt = current ? Array.from(sel.options).find(function (o) { return o.value === current; }) : null;
+                    var curLabel = curOpt ? (curOpt.dataset.base || curOpt.textContent) : '';
+                    while (sel.options.length > 1) sel.remove(1); // keeps "— Choose a row —"
+                    var rotating = (data && data.RotatingKeys) || {}, ownRow = ownTrackedRowId(root, userId), n = 0;
+                    ((data && data.Sections) || []).forEach(function (s, i) {
+                        if (ownRow && s.Id === ownRow) return;
+                        var rotatingKey = rotating[s.Id];
+                        var key = rotatingKey || hseSectionKey(s);
+                        if (own && key === 'name:' + own) return;
+                        if (Array.from(sel.options).some(function (o) { return o.value === key; })) return;
+                        // A row with a hidden title (one space) has no name to show.
+                        var label = rotatingKey ? hsePositionKeyLabel(rotatingKey)
+                            : stripInactive(s.CustomName || '').trim() || (s.Name || '').trim()
+                              || ((s.CustomName ? '(no title) ' : '') + (s.SectionType || ('Row ' + (i + 1))));
+                        var o = document.createElement('option');
+                        o.value = key; o.textContent = label;
+                        sel.appendChild(o);
+                        n++;
+                    });
+                    if (current && !Array.from(sel.options).some(function (o) { return o.value === current; })) {
+                        var keep = document.createElement('option');
+                        keep.value = current;
+                        keep.dataset.base = curLabel || hsePositionKeyLabel(current);
+                        keep.textContent = keep.dataset.base + ' (not on this home screen)';
+                        sel.appendChild(keep);
+                    }
+                    sel.value = current;
+                    if (note) {
+                        note.textContent = n ? '' : 'No rows here: pick another user.';
+                        note.classList.toggle('warn', !n);
+                    }
+                })
+                .catch(function () {
+                    // The saved choice stays; Bottom and Top still work.
+                    if (mine !== loads || !note) return;
+                    note.textContent = 'Could not load the rows.';
+                    note.classList.add('warn');
                 });
-                sel.value = current;
-            })
-            .catch(function () { /* the saved choice stays; Bottom and Top still work */ });
+        }
+
+        getHseUsers().catch(function () { return []; }).then(function (users) {
+            users = users || [];
+            if (!users.length || !ref) {
+                var fallback = picked[0] || me;
+                if (fallback) load(fallback);
+                return;
+            }
+            var known = users.map(function (u) { return norm(u.Id); });
+            var first = picked.filter(function (id) { return known.indexOf(id) >= 0; })[0];
+            var meOk = me && known.indexOf(me) >= 0;
+            var start = meOk && (!first || picked.indexOf(me) >= 0) ? me : (first || known[0]);
+            var remembered = '';
+            try { remembered = norm(localStorage.getItem(POS_REF_USER_KEY)); } catch (e) { }
+            if (remembered && known.indexOf(remembered) >= 0) start = remembered;
+            ref.innerHTML = users.map(function (u) {
+                return '<option value="' + escapeHtml(u.Id) + '"' + (norm(u.Id) === start ? ' selected' : '') + '>' +
+                    escapeHtml(u.Name) + (u.IsDisabled ? ' (disabled)' : '') + '</option>';
+            }).join('');
+            if (refBox) refBox.style.display = '';
+            if (!ref.dataset.wired) {
+                ref.dataset.wired = '1';
+                // Not a setting: kept from the card's change listeners (dirty check, draft).
+                ref.addEventListener('change', function (e) {
+                    e.stopPropagation();
+                    try { localStorage.setItem(POS_REF_USER_KEY, ref.value); } catch (x) { }
+                    load(ref.value);
+                });
+            }
+            load(ref.value);
+        });
     }
 
     function buildHomeSectionFormHtml(savedSettings, defaultSectionType, defaultName, tagEnabled, collEnabled, libraryOptions, savedLibraryId, allLibraries, plEnabled) {
@@ -7080,10 +7429,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var hideTitle = s._hideTitle === 'true';
         html += '<div style="margin-bottom:12px;"><input is="emby-input" type="text" class="hse-field-str" data-field="CustomName" label="Custom Title" value="' + customName + '" placeholder="' + customNamePlaceholder + '"' + (hideTitle ? ' disabled' : '') + '/><div class="fieldDescription hsc-rot-only"><code>{name}</code> becomes the name of what the row shows, e.g. <code>Now Showing: {name}</code>. Leave it empty for just the name.</div></div>';
         // Written to Emby as a title of one space, which Emby's apps show as no title.
-        html += '<div class="checkboxContainer hsc-adv" data-adv="check" style="margin:-4px 0 12px;"><label><input is="emby-checkbox" type="checkbox" class="chkHseHideTitle" data-field="_hideTitle"' + (hideTitle ? ' checked' : '') + '/><span>Hide row title' + ADV_BADGE + '</span></label>' +
+        html += '<div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check" style="margin:-4px 0 12px;"><label><input is="emby-checkbox" type="checkbox" class="chkHseHideTitle" data-field="_hideTitle"' + (hideTitle ? ' checked' : '') + '/><span>Hide row title' + ADV_BADGE + '</span></label>' +
             '<div class="fieldDescription">The row is shown without a title on the home screen. Tested in Emby\'s web app; other Emby apps may still show a title.</div></div>';
 
-        // Where the row goes. The Row list is the first selected user's rows (filled in by
+        // Where the row goes. The Row list is one user's rows, picked above it (filled in by
         // fillPositionRows); the saved choice is shown until that list has loaded.
         html += '<div style="margin-bottom:12px;">' + positionFieldHtml(s._position || '', ' data-field="_position"', '', HSC_POSITION_DESC) + '</div>';
 
@@ -7431,7 +7780,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     if (t) t.disabled = hideChk.checked;
                 });
                 refreshAdvanced(tab);
-                fillPositionRows(tab, savedUserIds[0] || ((users || [])[0] || {}).Id, function () {
+                fillPositionRows(tab, savedUserIds, function () {
                     var nameEl = tab.querySelector('[data-field="CustomName"]');
                     return (nameEl && (nameEl.value || nameEl.placeholder)) || '';
                 });
@@ -7759,11 +8108,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             TopListMirrorCollections: view.querySelector('#chkTopListMirrorCollections').checked,
             TopListOmitGenresAndStudios: view.querySelector('#chkTopListOmitGenresAndStudios').checked,
             TopListShowsOutOfFavorites: view.querySelector('#chkTopListShowsOutOfFavorites').checked,
+            MergeTopListMovies: view.querySelector('#chkMergeTopListMovies').checked,
+            // Pasted control characters would make Emby load an empty configuration.
+            TopListVersionName: view.querySelector('#txtTopListVersionName').value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim(),
             HideTopListLibraries: view.querySelector('#chkHideTopListLibraries').checked,
             ShowCopyPasteButtons: view.querySelector('#chkShowCopyPasteButtons').checked,
             ShowImportCollectionButton: view.querySelector('#chkShowImportCollectionButton').checked,
             ShowMissingTitles: view.querySelector('#chkShowMissingTitles').checked,
             HideLiveTvRecordings: view.querySelector('#chkHideLiveTvRecordings').checked,
+            InactiveRowTitle: (view.querySelector('#selInactiveRowTitle') || {}).value || 'Mark',
+            UserGroups: readUserGroups(view, forComparison),
             MissingIncludeGaps: view.querySelector('#chkMissingIncludeGaps').checked,
             MissingExportToFile: view.querySelector('#chkMissingExportToFile').checked,
             MissingExportFolder: view.querySelector('#txtMissingExportFolder').value.trim(),
@@ -7967,8 +8321,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         IgnoreMarkedAsWatched: 'Ignore titles only marked as watched', GentleModeEnabled: 'Gentle mode',
         RealTimeTaggingEnabled: 'Real-time tagging',
         PrioritizeHighQuality: 'Prioritize high quality',
-        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', HideTopListLibraries: 'Hide HSC libraries',
+        TopListMirrorCollections: 'Show collections on top-list items', TopListOmitGenresAndStudios: 'Keep top-list shows out of More Like This', TopListShowsOutOfFavorites: 'Keep top-list shows out of Favorites', MergeTopListMovies: 'Merge top-list movies', TopListVersionName: 'Version name for top-list movies', HideTopListLibraries: 'Hide HSC libraries',
         ShowCopyPasteButtons: 'Copy & paste sources', ShowImportCollectionButton: 'Import collection', ShowMissingTitles: 'Show missing titles', HideLiveTvRecordings: 'Hide Live TV recordings',
+        InactiveRowTitle: 'Home screen: schedule status', UserGroups: 'User groups',
         MissingIncludeGaps: 'Missing: include shows that lack episodes', MissingExportToFile: 'Missing: keep the list in a file',
         MissingExportFolder: 'Missing: file folder', MissingExportJson: 'Missing: JSON file', MissingExportCsv: 'Missing: CSV files',
         RankedCollectionsEnabled: 'Ranked collections', ShowAdvancedBadges: 'Show Advanced badges', SourceFolders: 'Source folders', SavedFilters: 'Saved filters',
@@ -8415,13 +8770,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
     // Unrestricted / Restricted quick picks above a plain (always open) per-user checkbox list — same
     // look as the dropdown version in buildUserMultiSelectHtml.
+    // One element (callers find it as the list's previousElementSibling), with the "Add group:" row inside.
     function userListSelectLinksHtml() {
-        return '<div class="hsc-user-list-links" style="display:flex;flex-wrap:wrap;gap:4px 12px;padding:2px 0 6px 0;margin-bottom:4px;font-size:0.85em;">' +
-            userSelectLinksInnerHtml() + '</div>';
+        return '<div class="hsc-user-list-links" style="padding:2px 0 6px 0;margin-bottom:4px;font-size:0.85em;">' +
+            '<div style="display:flex;flex-wrap:wrap;gap:4px 12px;">' + userSelectLinksInnerHtml() + '</div>' +
+            userGroupLinksHtml() + '</div>';
     }
 
     // Wires those links: sets every enabled checkbox in listEl, then fires one change event so
-    // the list's own listeners (and checkFormState) run once.
+    // the list's own listeners (and checkFormState) run once. Locked boxes (a Copy & Sync source
+    // user, a user another profile has) are left alone, also by the groups.
     function wireUserListSelectLinks(linksEl, listEl) {
         if (!linksEl || !listEl) return;
         linksEl.querySelectorAll('.hsc-user-select-unrestricted, .hsc-user-select-restricted').forEach(function (link) {
@@ -8430,6 +8788,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 applyUserQuickSelect(link, Array.from(listEl.querySelectorAll('input[type="checkbox"]')).filter(function (c) { return !c.disabled; }));
             });
         });
+        wireUserGroupLinks(linksEl.querySelector('.hsc-user-group-links'), function () {
+            return Array.from(listEl.querySelectorAll('input[type="checkbox"]:not(.hsc-select-all)'));
+        }, listEl);
     }
 
     // Copy & Sync profiles as the page edits them: HomeSyncProfiles, or the old single source
@@ -8913,7 +9274,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '</p>',
 
             '<div id="opNoKey" class="op-note" style="display:none;"><i class="md-icon" style="color:var(--hsc-warning-text);">warning</i>',
-            '<div>Needs a <strong>TMDb key</strong> in Settings › API keys. TMDb tells each title\'s original language.</div></div>',
+            '<div>Needs a <strong>TMDb key</strong> in Settings › External list settings. TMDb tells each title\'s original language.</div></div>',
 
             chk('chkOpEnabled', on, 'Use original-language posters',
                 'Runs once a day and about 10 minutes after new titles are added. The first run reads the original language of every movie and series from TMDb, so it can take a while. Turned off, the next run puts the original posters back.'),
@@ -9934,11 +10295,54 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
     // A setting's warning (data-show-when="<checkbox id>") shows only while that box is ticked:
     // Prioritize high quality, Show missing titles, Hide Live TV recordings, Ranked collections.
+    // data-show-unless: only while it is not ticked (Merge top-list movies).
     function updateCheckedWarnings(view) {
-        Array.prototype.forEach.call(view.querySelectorAll('[data-show-when]'), function (el) {
-            var chk = view.querySelector('#' + el.getAttribute('data-show-when'));
-            el.style.display = chk && chk.checked ? '' : 'none';
+        ['data-show-when', 'data-show-unless'].forEach(function (attr) {
+            Array.prototype.forEach.call(view.querySelectorAll('[' + attr + ']'), function (el) {
+                var chk = view.querySelector('#' + el.getAttribute(attr));
+                el.style.display = chk && chk.checked === (attr === 'data-show-when') ? '' : 'none';
+            });
         });
+    }
+
+    // Version name for top-list movies: the example under the field. The server makes it
+    // (TopListVersionName), with the rules the sync uses. The last one asked for is the one shown.
+    function updateVersionNamePreview(view) {
+        var box = view.querySelector('#topListVersionPreview'), warn = view.querySelector('#topListVersionWarning');
+        var template = view.querySelector('#txtTopListVersionName').value;
+        var asked = view._hscNameAsked = (view._hscNameAsked || 0) + 1;
+        fetch(window.ApiClient.getUrl('HomeScreenCompanion/TopList/VersionName', { Template: template }), { headers: { 'X-MediaBrowser-Token': window.ApiClient.accessToken() } })
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+            .then(function (res) {
+                if (asked !== view._hscNameAsked) return;
+                box.innerHTML = '<div><span>Example:</span> ' + escapeHtml(res.Known) + '</div>'
+                    + (res.Unknown !== res.Known ? '<div><span>If the file can\'t be read:</span> ' + escapeHtml(res.Unknown) + '</div>' : '');
+                box.style.display = '';
+                var notes = [];
+                if ((res.NotVariables || []).length) notes.push(res.NotVariables.join(', ') + (res.NotVariables.length > 1 ? ' are not variables and are shown as they are written.' : ' is not a variable and is shown as it is written.'));
+                if (template.trim() && !/top[ -]?list/i.test(template) && !/\{\s*list\s*\}/i.test(template)) notes.push('Without "top-list" or {list} in the name, the top-list\'s version can look like one of your own files.');
+                warn.querySelector('span').textContent = notes.join(' ');
+                warn.style.display = notes.length ? '' : 'none';
+            })
+            .catch(function () { if (asked === view._hscNameAsked) { box.style.display = 'none'; warn.style.display = 'none'; } });
+    }
+
+    function initVersionName(view, signal) {
+        var field = view.querySelector('#txtTopListVersionName'), timer = null;
+        field.addEventListener('input', function () {
+            clearTimeout(timer);
+            timer = setTimeout(function () { updateVersionNamePreview(view); }, 250);
+        }, { signal: signal });
+        view.querySelector('#topListVersionVars').addEventListener('click', function (e) {
+            var chip = e.target.closest('.hsc-var-chip');
+            if (!chip) return;
+            var start = field.selectionStart, end = field.selectionEnd;
+            if (start === null) start = end = field.value.length;
+            field.value = field.value.slice(0, start) + chip.dataset.var + field.value.slice(end);
+            field.focus();
+            field.setSelectionRange(start + chip.dataset.var.length, start + chip.dataset.var.length);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        }, { signal: signal });
     }
 
     // The file options show only with "Keep the list in a file" on.
@@ -11356,12 +11760,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             // A list's library only holds copies the plugin makes complete (nfo + images; a movie
             // copy also takes its film's text, media info and cast), so it needs no online
             // metadata, and HSC refreshes it after writing, so Emby does not watch its folder
-            // (SourceTopLists.LibraryOptionsFor makes the same). A show list stays out of search,
-            // where every show would otherwise appear twice.
+            // (SourceTopLists.LibraryOptionsFor makes the same). A list (movies and shows) stays
+            // out of global search, where its copies would otherwise appear next to their titles.
             var libraryOptions = {
                 EnableInternetProviders: false,
                 EnableRealtimeMonitor: false,
-                ExcludeFromSearch: isShows,
+                ExcludeFromSearch: true,
                 TypeOptions: (isShows ? ['Series', 'Season', 'Episode'] : ['Movie']).map(function (t) {
                     return { Type: t, MetadataFetchers: ['Nfo'], MetadataFetcherOrder: ['Nfo'], ImageFetchers: [], ImageFetcherOrder: [] };
                 })
@@ -12471,6 +12875,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '<div style="' + fieldStyle + '">' +
                 '<label style="' + labelStyle + '">Max titles for top-list <span style="font-weight:400;text-transform:none;letter-spacing:0;opacity:0.7;">(0 = all)</span></label>' +
                 '<input type="number" class="tlm-max-items" min="0" step="1" style="' + inputStyle + '" placeholder="0" />' +
+                '<div class="tl-max-note hsc-callout warning" style="display:none;margin-top:8px;"></div>' +
                 '</div>' +
 
                 '<div class="tlm-error" style="color:var(--hsc-danger-text);font-size:0.85em;min-height:1.2em;margin-bottom:4px;"></div>' +
@@ -12484,7 +12889,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             initBadgePicker(modal, tagName);
             wireUserMultiSelect(modal);
             wirePositionField(modal);
-            fillPositionRows(modal, ((preset && preset.userIds) || [])[0] || ((users || [])[0] || {}).Id, function () {
+            fillPositionRows(modal, (preset && preset.userIds) || [], function () {
                 var el = modal.querySelector('.tlm-custom-name');
                 return (el && (el.value || el.placeholder)) || '';
             });
@@ -12494,7 +12899,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (preset.displayMode) modal.querySelector('.tlm-display-mode').value = preset.displayMode;
                 if (preset.imageType) modal.querySelector('.tlm-image-type').value = preset.imageType;
                 if (preset.maxItems && preset.maxItems !== '0') modal.querySelector('.tlm-max-items').value = preset.maxItems;
-            }
+            } else modal.querySelector('.tlm-max-items').value = String(TOPLIST_NEW_MAX);
+            wireTopListMaxNote(modal);
             refreshAdvanced(modal);
 
             modal.querySelector('.btnTlmClose').addEventListener('click', function () { modal.remove(); });
@@ -12529,7 +12935,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 fetch(window.ApiClient.getUrl('HomeScreenCompanion/TopList/PrepareFolder'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok },
-                    body: JSON.stringify({ TagName: tagName, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: isShows ? 'Shows' : 'Movies' })
+                    body: JSON.stringify({ TagName: tagName, Title: customName, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: isShows ? 'Shows' : 'Movies' })
                 })
                 .then(function (r) { return r.json(); })
                 .then(function (prepareResult) {
@@ -12727,7 +13133,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             wireManualTopListLibs(modal, topListLibs, isShows, tok, function (list) { allMovies = list; });
             wirePositionField(modal);
             refreshAdvanced(modal);
-            fillPositionRows(modal, presetUserIds[0] || ((users || [])[0] || {}).Id, function () {
+            fillPositionRows(modal, presetUserIds, function () {
                 return (modal.querySelector('.mtlCustomName') || {}).value || (modal.querySelector('.mtlListName') || {}).value || '';
             });
 
@@ -12864,7 +13270,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok2 },
                     body: JSON.stringify({
-                        ListName: listName,
+                        ListName: listName, Title: customNameVal,
                         BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster,
                         ContentType: isShows ? 'Shows' : 'Movies',
                         Items: selectedMovies.map(function (m) { return { ImdbId: m.ImdbId, ItemId: m.ItemId }; })
@@ -13245,7 +13651,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok2 },
                             body: JSON.stringify({
-                                ListName: tagName, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType,
+                                ListName: tagName, Title: customNameVal, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType,
                                 Items: selectedMovies.map(function (m) { return { ImdbId: m.ImdbId, ItemId: m.ItemId }; })
                             })
                         })
@@ -13320,6 +13726,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     '<div style="' + fieldStyle + '">' +
                     '<label style="' + labelStyle + '">Max titles for top-list <span style="font-weight:400;text-transform:none;letter-spacing:0;opacity:0.7;">(0 = all)</span></label>' +
                     '<input type="number" class="tlm-max-items" min="0" step="1" style="' + inputStyle + '" placeholder="0" />' +
+                    '<div class="tl-max-note hsc-callout warning" style="display:none;margin-top:8px;"></div>' +
                     '</div>' +
 
                     '<div class="tlm-error" style="color:var(--hsc-danger-text);font-size:0.85em;min-height:1.2em;margin-bottom:4px;"></div>' +
@@ -13336,6 +13743,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (presetDisplay)    wrapper.querySelector('.tlm-display-mode').value = presetDisplay;
                 if (presetImageType)  wrapper.querySelector('.tlm-image-type').value = presetImageType;
                 if (presetMaxItems && presetMaxItems !== '0') wrapper.querySelector('.tlm-max-items').value = presetMaxItems;
+                wireTopListMaxNote(wrapper);
                 refreshAdvanced(wrapper);
 
                 function getRegularFormState() {
@@ -13382,7 +13790,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         fetch(window.ApiClient.getUrl('HomeScreenCompanion/TopList/PrepareFolder'), {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok2 },
-                            body: JSON.stringify({ TagName: tagName, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType })
+                            body: JSON.stringify({ TagName: tagName, Title: customNameVal, MaxItems: maxItems, BadgeStyle: badgeStyle, BadgeOptions: badgeOptions, RealPosterBadge: realPoster, ContentType: contentType })
                         })
                         .then(function (r) { return r.json(); })
                         .then(function (prepareResult) {
@@ -13606,6 +14014,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         }
 
         renderStep1();
+    }
+
+    // Starts one of HSC's tasks through the plugin, so the tasks hidden from Emby's Scheduled
+    // Tasks (which Emby's own task list may leave out) can be run here too.
+    function startHscTask(key) {
+        var headers = { 'Content-Type': 'application/json' };
+        var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
+        if (token) headers['X-Emby-Token'] = token;
+        return fetch(window.ApiClient.getUrl('HomeScreenCompanion/RunTask'), {
+            method: 'POST', headers: headers, body: JSON.stringify({ Key: key })
+        }).then(function (r) { return r.json(); });
     }
 
     // ── Backup & Restore ─────────────────────────────────────────────────────────────
@@ -14356,6 +14775,12 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '<p style="' + _backupHintStyle + 'margin-bottom:6px;">' + fileInfo + '</p>' +
             '<p style="' + _backupHintStyle + '">Select what to restore. Each selected section <strong>replaces</strong> the current configuration on the server immediately. Sections you leave unchecked are not touched.</p>' +
             '<div style="margin-bottom:16px;">' + buildBackupSectionsHtml(info.sections, 'chkRestoreSection') + '</div>' +
+            '<label class="restore-sync-choice" style="display:flex;align-items:flex-start;gap:10px;margin-bottom:16px;cursor:pointer;">' +
+            '<input type="checkbox" class="chkRestoreSync" checked style="margin-top:3px;" />' +
+            '<span style="flex:1;">' +
+            '<span style="display:block;font-weight:600;font-size:0.95em;">Run a sync afterwards</span>' +
+            '<span style="display:block;font-size:0.82em;opacity:0.65;margin-top:2px;">Makes what the backup has, and removes from Emby what newer sources have made. Same as <em>Sync tags and collections</em> in the Run menu, so Copy &amp; Sync is not included. Untick it to look over the settings first.</span>' +
+            '</span></label>' +
             '<div class="backup-error" style="color:var(--hsc-danger-text);font-size:0.85em;min-height:1.2em;margin-bottom:6px;"></div>' +
             '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;">' +
             '<button type="button" class="btnRestoreCancel hsc-mbtn hsc-btn-secondary">Cancel</button>' +
@@ -14363,11 +14788,20 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             '</div>'
         );
         modal.querySelector('.btnRestoreCancel').addEventListener('click', modal.close);
+        // API keys and saved filters alone change nothing in Emby: no sync to offer.
+        function syncMatters() {
+            var f = readBackupSectionFlags(modal, 'chkRestoreSection');
+            return !!(f.Settings || f.Tags || f.TopLists || f.HomeSync);
+        }
+        function showSyncChoice() { modal.querySelector('.restore-sync-choice').style.display = syncMatters() ? 'flex' : 'none'; }
+        modal.querySelectorAll('.chkRestoreSection').forEach(function (c) { c.addEventListener('change', showSyncChoice); });
+        showSyncChoice();
         modal.querySelector('.btnRestoreApply').addEventListener('click', function () {
             var btn = this;
             var errEl = modal.querySelector('.backup-error');
             var flags = readBackupSectionFlags(modal, 'chkRestoreSection');
             if (!Object.keys(flags).some(function (k) { return flags[k]; })) { errEl.textContent = 'Select at least one section.'; return; }
+            var sync = !syncMatters() ? 'none' : modal.querySelector('.chkRestoreSync').checked ? 'run' : 'later';
             errEl.textContent = '';
             btn.disabled = true;
             btn.innerHTML = 'Restoring <span class="tc-dot-loader"><span></span><span></span><span></span></span>';
@@ -14384,7 +14818,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 if (!result || !result.Success) throw new Error((result && result.Message) || 'Unknown error');
                 delete modal.dataset.busy;
                 if (typeof onRestored === 'function') onRestored(result);
-                renderRestoreResult(modal, result);
+                renderRestoreResult(modal, result, sync);
             })
             .catch(function (err) {
                 delete modal.dataset.busy;
@@ -14395,7 +14829,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         });
     }
 
-    function renderRestoreResult(modal, result) {
+    // sync: 'run' = start a sync (owner 2026-12-28), 'later' = the user unticked it, 'none' = nothing to sync.
+    function renderRestoreResult(modal, result, sync) {
         function escHtml(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
         var pending = result.TopListsNeedingLibrary || [];
         var listStyle = 'margin:0 0 14px;padding-left:20px;font-size:0.9em;line-height:1.5;';
@@ -14422,14 +14857,47 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '</div>';
         }
 
-        html += '<p style="' + _backupHintStyle + '">Run a sync afterwards to rebuild tags, collections, playlists and home sections from the restored configuration.</p>' +
-            '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;padding-top:14px;border-top:1px solid var(--line-color);">' +
+        if (sync === 'later')
+            html += '<p style="' + _backupHintStyle + '">Run a sync when you are ready (<em>Run → Sync tags and collections</em>, or the daily one). Until then Emby still has what your sources made before the restore.</p>';
+        else if (sync === 'run')
+            html += '<div class="hsc-callout" style="margin-bottom:14px;"><i class="md-icon">sync</i><span class="restore-sync-status">' +
+                (pending.length > 0 ? 'The sync starts when the libraries have been created, or when you close this window.' : 'Starting the sync…') + '</span></div>';
+        html += '<div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;padding-top:14px;border-top:1px solid var(--line-color);">' +
             (pending.length > 0 ? '<button type="button" class="btnRestoreCreateLibs hsc-mbtn hsc-btn-primary"><i class="md-icon" style="font-size:1em;vertical-align:middle;margin-right:6px;">library_add</i>Create libraries now</button>' : '') +
             '<button type="button" class="btnRestoreDone hsc-mbtn ' + (pending.length > 0 ? 'hsc-btn-secondary' : 'hsc-btn-primary') + '">Close</button>' +
             '</div>';
 
         modal.renderBox(html);
-        modal.querySelector('.btnRestoreDone').addEventListener('click', modal.close);
+
+        // One start only: at once, or after the libraries (their steps save the settings too, so a run
+        // must not start in the middle of them). Closed while they are being made: when they are done.
+        var syncStarted = sync !== 'run';
+        var closeShell = modal.close;
+        function startRestoreSync() {
+            if (syncStarted) return;
+            syncStarted = true;
+            startHscTask('HomeScreenCompanionSyncTask').then(function (res) {
+                if (!res || !res.Success) throw new Error((res && res.Message) || 'unknown error');
+                var text = /already running/i.test(res.Message || '') ? 'A sync is already running.' : 'The sync has started.';
+                if (result.DryRun) text += ' Dry run is on, so it only simulates: nothing changes in Emby until you turn Dry run off and run a sync.';
+                var el = document.body.contains(modal) && modal.querySelector('.restore-sync-status');
+                if (el) el.textContent = text + (result.DryRun ? '' : ' Follow it under Last run at the top of the page, or in Logs.');
+                else showToast(text);
+                var view = activeView();
+                if (view) setTimeout(function () { refreshStatus(view); }, 500);
+            }).catch(function (e) {
+                var text = 'The sync could not be started: ' + String(e.message || e).replace(/\.+$/, '') + '. Start it with Run → Sync tags and collections.';
+                var el = document.body.contains(modal) && modal.querySelector('.restore-sync-status');
+                if (el) { el.textContent = text; el.style.color = 'var(--hsc-danger-text)'; }
+                else window.Dashboard.alert(text);
+            });
+        }
+        modal.close = function () {
+            closeShell();
+            if (!modal.dataset.busy) startRestoreSync();
+        };
+        modal.querySelector('.btnRestoreDone').addEventListener('click', function () { modal.close(); });
+        if (pending.length === 0) startRestoreSync();
 
         var createBtn = modal.querySelector('.btnRestoreCreateLibs');
         if (createBtn) {
@@ -14451,7 +14919,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             executeTopListCreationSteps(
                                 tl.TagName, tl.CustomName || tl.TagName, tl.UserIds || [], tl.DisplayMode || '', tl.CustomName || tl.TagName,
                                 tl.ImageType || '', tl.MaxItems || 0, { FolderPath: tl.FolderPath, FilesCreated: 0 },
-                                { saveBtn: dummyBtn, errEl: dummyErr, modal: dummyModal, badgeStyle: tl.BadgeStyle || 'neutral', badgeOptions: tl.BadgeOptions || '', cardSizeOffset: tl.CardSizeOffset, silent: true, closeHandler: resolve }
+                                { saveBtn: dummyBtn, errEl: dummyErr, modal: dummyModal, badgeStyle: tl.BadgeStyle || 'neutral', badgeOptions: tl.BadgeOptions || '', cardSizeOffset: tl.CardSizeOffset, contentType: tl.ContentType || 'Movies', silent: true, closeHandler: resolve }
                             ).catch(reject);
                         }).catch(function (err) {
                             failures.push((tl.CustomName || tl.TagName) + ': ' + (err && err.message ? err.message : err));
@@ -14462,7 +14930,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     modal.querySelector('.btnRestoreDone').disabled = false;
                     if (failures.length === 0) {
                         progressEl.style.color = 'var(--hsc-primary)';
-                        progressEl.textContent = 'All ' + pending.length + ' librar' + (pending.length === 1 ? 'y' : 'ies') + ' created. Finishing touches continue in the background.';
+                        progressEl.textContent = (pending.length === 1 ? 'Library created.' : 'All ' + pending.length + ' libraries created.') + ' Finishing touches continue in the background.';
                         createBtn.style.display = 'none';
                     } else {
                         progressEl.style.color = 'var(--hsc-danger-text)';
@@ -14471,6 +14939,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     }
                     var tlContainer = document.querySelector('#tlContainer');
                     if (tlContainer) tlContainer.dataset.loaded = '';
+                    // Some failed and the window is open: they can be tried again, the sync starts when it is closed.
+                    if (failures.length === 0 || !document.body.contains(modal)) startRestoreSync();
                 });
             });
         }
@@ -15143,8 +15613,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // ── Welcome tour ──
     // Steps through the page with the rest dimmed: a "hole" around the part explained and a card
     // with the text. Opens by itself the first time the page is shown (WelcomeTourSeen), and from
-    // the Tour button. Nothing is changed: it switches tabs, shows the page in Basic and adds a demo
-    // source card (never saved, see getUiConfig), and puts it all back when it closes.
+    // the Tour button. Nothing is changed: it switches tabs, shows the page in Basic, folds what is open
+    // and adds a demo source card (never saved, see getUiConfig), and puts it all back when it closes.
     var _tour = null;
     // Help > Guides: links to forum posts that explain things, kept on the GitHub wiki.
     var GUIDES_URL = 'https://github.com/soderlund91/HomeScreenCompanion/wiki/Community-guides';
@@ -15189,6 +15659,29 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         if (row) { row.remove(); setTimeout(checkFormState, 0); }
     }
 
+    // Panels and cards that are open are folded while the tour runs, or the hole would go around
+    // everything in them. Open again when it closes (tourUnfold). A Copy & Sync profile stays as it is:
+    // its step shows what is in it, at a fixed height.
+    function tourFold(view) {
+        view.querySelectorAll('.settings-panel > .settings-panel-body, .tag-row > .tag-body').forEach(function (body) {
+            var box = body.parentElement;
+            if (body.style.display === 'none' || body.closest('.hsc-tour-demo') || box.classList.contains('hsc-profile')) return;
+            var icon = box.querySelector('.settings-panel-chevron, .expand-icon');
+            _tour.folded.push({ body: body, display: body.style.display, icon: icon, turn: icon && icon.style.transform, text: icon && icon.textContent });
+            body.style.display = 'none';
+            if (!icon) return;
+            if (icon.classList.contains('expand-icon')) icon.textContent = 'expand_more';
+            else icon.style.transform = '';
+        });
+    }
+
+    function tourUnfold(folded) {
+        folded.forEach(function (f) {
+            f.body.style.display = f.display;
+            if (f.icon) { f.icon.style.transform = f.turn; f.icon.textContent = f.text; }
+        });
+    }
+
     var TOUR_STEPS = [
         { center: true, icon: 'explore', title: 'Welcome to Home Screen Companion', first: true,
           html: '<p>This tour shows you around the page and walks you through a <strong>source</strong>, the thing every home screen row starts from.</p>' +
@@ -15197,8 +15690,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         { page: 'TagCollection', target: '#pageTabNav', icon: 'tab', title: 'Main menu',
           html: '<ul><li><strong>Tag &amp; Collection</strong>: your sources. Each one is a list of movies and shows that becomes a tag, collection, playlist and/or home row.</li>' +
                 '<li><strong>Top-Lists</strong>: ranked rows with numbered posters, like a Top 10.</li>' +
-                '<li><strong>Home Screen</strong>: each user\'s rows, copying one home screen to other users, and extra tweaks.</li>' +
+                '<li><strong>Home Screen</strong>: each user\'s rows, copying one home screen to other users, rows that take turns, and extra tweaks.</li>' +
                 '<li><strong>Cleanup</strong>: tags, collections and playlists on the server, to remove what you no longer need.</li>' +
+                '<li><strong>Missing</strong>: titles on your lists that you don\'t have. Shown when <em>Show missing titles</em> is on in Settings.</li>' +
                 '<li><strong>Settings</strong>: API keys, AI, general settings and backup.</li></ul>' },
         { page: 'TagCollection', target: '#btnOpenHelp', icon: 'help', title: 'Help when you need it',
           html: '<p><strong>Help</strong> opens the Setup Guide: every feature explained, with search.</p>' },
@@ -15217,9 +15711,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 '<p>A setting you already use is always shown. This tour shows the page in Basic.</p>' },
         { page: 'TagCollection', target: '.floating-actions .btn-save', icon: 'save', title: 'Save Settings',
           html: '<p>Changes on the page are not used until you click <strong>Save Settings</strong>. It lights up when there is something to save.</p>' +
-                '<p>Leave the page with unsaved changes and it asks first.</p>' },
+                '<p>Leave the page without saving and your changes are put back when you return, until you save or discard them.</p>' },
         { page: 'TagCollection', target: '#btnRunSync', icon: 'play_arrow', title: 'Run',
-          html: '<p>The plugin syncs by itself every day (Emby\'s scheduled tasks). <strong>Run</strong> starts a sync now: a full sync, only tags and collections, or only the home screen.</p>' +
+          html: '<p>The plugin syncs your sources by itself every day. <strong>Run</strong> starts a run now: <em>Sync tags and collections</em> is the same as the daily sync, <em>Sync home screen</em> copies home screens (Copy &amp; Sync), and <em>Full sync</em> does both.</p>' +
                 '<p>A run uses the saved settings, so save first.</p>' },
         { page: 'TagCollection', target: ['.page-tab-btn[data-page-tab="TagCollection"]', '#tabTagCollection .sectionTitle'], icon: 'local_offer', title: 'Main menu → Tag & Collection',
           html: '<p>Now the tour goes through <strong>Tag &amp; Collection</strong>, the first tab of the main menu.</p>' +
@@ -15246,18 +15740,20 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
           icon: 'category', title: 'Source tab: source type',
           html: '<p><strong>Source Type</strong> is where the titles come from:</p>' +
                 '<ul><li><strong>External List</strong>: a list on Trakt, MDBList or TMDb, or a JSON list from another site.</li>' +
-                '<li><strong>Local Collection / Playlist</strong>: one you already have in Emby.</li>' +
-                '<li><strong>Local Media Information</strong>: filters on your own library (a smart playlist).</li>' +
-                '<li><strong>Manual List</strong>: titles you pick by hand.</li>' +
-                '<li><strong>AI created lists</strong>: describe the list and an AI builds it.</li>' +
+                '<li><strong>Smart Playlist</strong>: filters on your own library.</li>' +
                 '<li><strong>Your Next Watch</strong>: picks for each user from what they watch.</li>' +
-                '<li><strong>Rotating from existing</strong>: one row that shows the next collection, tag or playlist every few days.</li></ul>' },
+                '<li><strong>AI created list</strong>: describe the list and an AI builds it.</li>' +
+                '<li><strong>Rotating from existing</strong>: one row that shows the next collection, tag or playlist every few days.</li>' +
+                '<li><strong>Manual List</strong>: titles you pick by hand.</li>' +
+                '<li><strong>Local Collection / Local Playlist</strong>: one you already have in Emby.</li></ul>' },
         { page: 'TagCollection', demo: 'general', target: tourInDemo('.source-external-container'), icon: 'link', title: 'Source tab: the list',
           html: '<p>For an External List, paste the list\'s address here, e.g. a Trakt list or an MDBList top-list. <strong>Add another URL</strong> merges more lists into this source.</p>' +
                 '<p>The number next to a URL caps how many titles are taken from it (0 = all). Only titles that are in your library are used.</p>' +
-                '<p>Trakt, MDBList and TMDb need a free API key, under <strong>Settings</strong>.</p>' },
-        { page: 'TagCollection', demo: 'general', target: tourInDemo('.mi-filter-panel'), icon: 'filter_list', title: 'Source tab: filters (optional)',
-          html: '<p><strong>Filters</strong> keep only the titles that also match rules on your own library, e.g. only unwatched, only 4K or only one genre. Click the heading to open it.</p>' },
+                '<p>Trakt and TMDb need a free API key, under <strong>Settings</strong>. Public MDBList lists and JSON lists need none.</p>' },
+        { page: 'TagCollection', demo: 'general', target: function (view) { var row = tourDemoRow(view); return row && [row.querySelector('.mi-filter-panel'), row.querySelector('.source-pinned-container')]; }, icon: 'filter_list', title: 'Source tab: filters and title selection (optional)',
+          html: '<p><strong>Filters</strong> keep only the titles that also match rules on your own library, e.g. only unwatched, only 4K or only one genre.</p>' +
+                '<p><strong>Title selection</strong> can show a new random pick from the list every hour, day or week.</p>' +
+                '<p>Click a heading to open it.</p>' },
         { page: 'TagCollection', demo: 'tag', target: tourWithCardTabs('.tagname-tab .tag-tab-controls'), icon: 'label', title: 'Tag tab',
           html: tourTabNote('Tag') +
                 '<p><strong>Apply Tag</strong> puts a tag on every title found. It is kept up to date on every run: titles that drop off the list lose the tag.</p>' +
@@ -15282,7 +15778,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         { page: 'TagCollection', demo: 'homescreen',
           target: function (view) { var row = tourDemoRow(view); var u = row && row.querySelector('.hse-user-list-inner'); return u && u.parentElement; },
           icon: 'group', title: 'Home Screen tab: users',
-          html: '<p>Under <strong>Target Users</strong>, pick the users who get the row on their home screen.</p>' },
+          html: '<p>Under <strong>Target Users</strong>, pick the users who get the row on their home screen.</p>' +
+                '<p>Do you often pick the same users? Save them as a <strong>user group</strong> in Settings, such as Family or Kids, and tick them all with one click here.</p>' },
         { page: 'TagCollection', demo: 'homescreen', maxH: 220,
           target: function (view) { var row = tourDemoRow(view); var f = row && row.querySelector('.hse-fields-inner'); return f ? [f.parentElement.querySelector('p'), f] : null; },
           icon: 'tune', title: 'Home Screen tab: the row\'s look',
@@ -15292,24 +15789,31 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
           icon: 'play_arrow', title: 'Run one source',
           html: '<p><strong>Run Group</strong> runs only this source, handy while you set it up. <strong>Remove Group</strong> deletes it.</p>' +
                 '<p>To finish a new source: <strong>Save Settings</strong>, then <strong>Run Group</strong> (or wait for the daily sync), and the row shows up on the home screen.</p>' },
+        { page: 'TagCollection', target: '#btnAddFolder', icon: 'create_new_folder', title: 'Folders',
+          html: '<p>With many sources, sort them into folders that open and close. <strong>New folder</strong> adds one at the top of the list; then drag sources into it.</p>' +
+                '<p>A folder never changes what its sources do. You can also run all sources in a folder with one click.</p>' },
         { page: 'TopLists', target: ['.page-tab-btn[data-page-tab="TopLists"]', '#tlContainer .sectionTitleContainer'], icon: 'leaderboard', title: 'Main menu → Top-Lists',
           html: '<p>Every top-list in one place: the ones made from a source with <strong>Create as top-list</strong>, and ones made here with <strong>+ Create New</strong>.</p>' +
                 '<p>A top-list gets a hidden library of its own for its numbered posters, so your own titles are never changed.</p>' },
         { page: 'HomeCompanion', sub: 'manage', maxH: 360, target: ['#pageTabNav', '.hsc-sub-tab-btn[data-hsc-tab="manage"]', '#hscManageContainer'], icon: 'home', title: 'Main menu → Home Screen: Manage',
           html: '<p>Pick a user to see the rows on their home screen. Drag rows to change the order, then apply.</p>' },
         { page: 'HomeCompanion', sub: 'copy', maxH: 300, target: ['.hsc-sub-tab-btn[data-hsc-tab="copy"]', '#hscContainer'], icon: 'content_copy', title: 'Copy & Sync',
-          html: '<p>Copies one user\'s home screen to other users, so they get the same rows. Each profile has its own source user and target users, and it runs with the sync.</p>' },
+          html: '<p>Copies one user\'s home screen to other users, so they get the same rows. Each profile has its own source user and target users, and copies everything or only the rows you pick.</p>' +
+                '<p>It is not part of the daily sync: start it with <strong>Run</strong>, or give <em>Home Screen Sync</em> a schedule in Emby\'s scheduled tasks.</p>' },
+        { page: 'HomeCompanion', sub: 'shuffle', maxH: 300, target: ['.hsc-sub-tab-btn[data-hsc-tab="shuffle"]', '#rsContainer'], icon: 'swap_vert', title: 'Row Shuffle',
+          html: '<p>Rows far down the home screen are easy to miss. In a <strong>set</strong>, the rows you pick take turns on their places, every hour, day, week or number of days, so each one gets its time near the top. All other rows stay where they are.</p>' },
         { page: 'HomeCompanion', sub: 'tweaks', maxH: 300, target: ['.hsc-sub-tab-btn[data-hsc-tab="tweaks"]', '#hstContainer'], icon: 'build', title: 'Home Screen Tweaks',
           html: '<p>Extras for the home screen: <strong>Continue Watching bump</strong> moves a show you had finished to the front when new episodes arrive, and <strong>Original-language posters</strong> gives titles their poster in their own language.</p>' },
         { page: 'Cleanup', maxH: 300, target: ['.page-tab-btn[data-page-tab="Cleanup"]', '#tcManageContainer'], icon: 'auto_delete', title: 'Cleanup',
           html: '<p>Lists the tags, collections and playlists on the server, also ones made by hand or by another plugin, so you can remove what you no longer need.</p>' },
         { page: 'Settings', target: tourSettingsPanel('External list settings'), icon: 'link', title: 'API keys for lists',
-          html: '<p>Trakt, MDBList and TMDb need a free API key before External List sources work. Open a provider to add its key; the text under the field links to where you get one.</p>' },
+          html: '<p>Lists from Trakt and TMDb need a free API key. MDBList needs one only for private lists. Open a provider to add its key; the text under the field links to where you get one.</p>' },
         { page: 'Settings', target: tourSettingsPanel('AI Settings'), icon: 'auto_awesome', title: 'AI',
-          html: '<p>For AI created lists: add a key for Gemini, OpenAI or Claude, or the address of your own Ollama server.</p>' },
-        { page: 'Settings', target: function (view) { return [tourSettingsPanel('Settings')(view), tourSettingsPanel('Advanced Settings')(view)]; },
-          icon: 'settings', title: 'Settings and Advanced Settings',
-          html: '<ul><li><strong>Settings</strong>: how runs behave, and features like the <strong>Missing</strong> tab.</li>' +
+          html: '<p>For the source type AI created list: add a key for Gemini, OpenAI or Claude, a connection to another service that works like OpenAI, or the address of your own Ollama server.</p>' },
+        { page: 'Settings', target: function (view) { return ['User groups', 'Settings', 'Advanced Settings'].map(function (t) { return tourSettingsPanel(t)(view); }); },
+          icon: 'settings', title: 'User groups, Settings and Advanced Settings',
+          html: '<ul><li><strong>User groups</strong>: users you often pick together, such as Family or Kids, ticked with one click in every user list.</li>' +
+                '<li><strong>Settings</strong>: how runs behave, and features like the <strong>Missing</strong> tab.</li>' +
                 '<li><strong>Advanced Settings</strong>: troubleshooting (extended log, dry run) and more niche features.</li></ul>' },
         { page: 'Settings', target: function (view) {
               var h = Array.from(view.querySelectorAll('#tabSettings h3.hsc-title')).filter(function (x) { return /Backup/.test(x.textContent); })[0];
@@ -15327,7 +15831,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var activeTab = view.querySelector('.page-tab-btn.active');
         var activeSub = view.querySelector('.hsc-sub-tab-btn.active');
         _tour = {
-            view: view, i: -1, waitSince: 0, auto: !!auto,
+            view: view, i: -1, waitSince: 0, auto: !!auto, folded: [],
             prevLevel: settingsLevel,
             prevTab: activeTab ? activeTab.getAttribute('data-page-tab') : 'TagCollection',
             prevSub: activeSub ? activeSub.getAttribute('data-hsc-tab') : 'manage'
@@ -15386,6 +15890,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var help = view.querySelector('#helpModalOverlay');
         if (help) help.classList.remove('modal-visible');
         tourRemoveDemo(view);
+        tourUnfold(t.folded);
         if (t.prevLevel !== settingsLevel) setSettingsLevel(view, t.prevLevel, false);
         _tour = null;
         if (view._hscShowPageTab) view._hscShowPageTab(t.prevTab);
@@ -15434,6 +15939,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         } else {
             tourRemoveDemo(view);
         }
+        tourFold(view);
         _tour.i = i; _tour.dir = dir; _tour.waitSince = Date.now(); _tour.scrolled = false;
         tourRenderCard(step, i);
         tourPlace();
@@ -15599,6 +16105,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             settingsTab.addEventListener('input',  changeHandler, { signal: _signal });
             settingsTab.addEventListener('change', changeHandler, { signal: _signal });
             settingsTab.addEventListener('change', function () { updateCheckedWarnings(view); }, { signal: _signal });
+            initVersionName(view, _signal);
             // The Missing tab's Export panel is saved with the settings.
             var mtExport = view.querySelector('#mtExportPanel');
             mtExport.addEventListener('input',  changeHandler, { signal: _signal });
@@ -15779,6 +16286,21 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#btnCloseBugReport').addEventListener('click', () => bugOverlay.classList.remove('modal-visible'));
                 bugOverlay.addEventListener('click', e => { if (e.target === bugOverlay) bugOverlay.classList.remove('modal-visible'); });
 
+                // Esc closes the guide, the logs and the bug report as it does the other popups: not while
+                // a popup opened on top of them is open (that one closes first), and in the guide's search
+                // box the first Esc clears the search (its own handler stops the key).
+                document.addEventListener('keydown', function (e) {
+                    if ((e.key !== 'Escape' && e.key !== 'Esc') || e.repeat || view !== _activeView || view.classList.contains('hide')) return;
+                    var open = [bugOverlay, logOverlay, helpOverlay].filter(function (o) { return o.classList.contains('modal-visible'); });
+                    if (!open.length || document.querySelectorAll('.modal-backdrop.modal-visible').length > open.length || _tour) return;
+                    for (var el = document.body.lastElementChild; el; el = el.previousElementSibling) {
+                        var s = el.style;
+                        if (s && s.position === 'fixed' && (+s.zIndex || 0) >= 9999 && el.getClientRects().length) return;
+                    }
+                    if (open.indexOf(logOverlay) >= 0) _logTab = null;
+                    open.forEach(function (o) { o.classList.remove('modal-visible'); });
+                });
+
                 var miHelpOverlay = view.querySelector('#miHelpModalOverlay');
                 view.querySelector('#btnCloseMiHelp').addEventListener('click', () => miHelpOverlay.classList.remove('modal-visible'));
                 miHelpOverlay.addEventListener('click', e => { if (e.target === miHelpOverlay) miHelpOverlay.classList.remove('modal-visible'); });
@@ -15853,13 +16375,13 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterTopList" /><span>Top-list</span></label>
                                 <div class="filter-dropdown-divider"></div>
                                 <div class="filter-dropdown-label">Sources</div>
-                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcAI" /><span>AI created lists</span></label>
-                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcExternal" /><span>External</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcAI" /><span>AI created list</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcExternal" /><span>External List</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcCollection" /><span>Local Collection</span></label>
-                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcMediaInfo" /><span>Local Media Information</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcPlaylist" /><span>Local Playlist</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcManual" /><span>Manual List</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcRotating" /><span>Rotating from existing</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcMediaInfo" /><span>Smart Playlist</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcNextWatch" /><span>Your Next Watch</span></label>
                                 <div class="filter-dropdown-divider"></div>
                                 <div class="filter-dropdown-label">Status</div>
@@ -16242,6 +16764,21 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 return;
             }
 
+            // A user group without a name could not be shown in the user lists.
+            var _ugNoName = userGroupsWithoutName(view);
+            if (_ugNoName.length > 0) {
+                showPageTab('Settings');
+                var ugBody = _ugNoName[0].closest('.settings-panel-body');
+                if (ugBody && ugBody.style.display === 'none') {
+                    var ugHead = ugBody.parentElement && ugBody.parentElement.querySelector('.settings-panel-toggle');
+                    if (ugHead) ugHead.click();
+                }
+                var ugName = _ugNoName[0].querySelector('.txtUserGroupName');
+                if (ugName) { ugName.scrollIntoView({ block: 'center' }); ugName.focus(); }
+                window.Dashboard.alert('Not saved: ' + (_ugNoName.length === 1 ? 'a user group has' : _ugNoName.length + ' user groups have') + ' no name. Fill in Group name under Settings → User groups, or delete the group.');
+                return;
+            }
+
             // A home row with nothing to show (no tag, collection, playlist or top-list) is not saved.
             var _hseEmpty = Array.from(view.querySelectorAll('#tagListContainer .tag-row')).filter(function (r) {
                 return r.querySelector('.selSourceType') && rowChangedHere(r) && !!(r.querySelector('.chkEnableHomeSection') || {}).checked && !hseAllowed(r);
@@ -16513,7 +17050,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     fetch(applyUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'X-Emby-Token': tok },
-                        body: JSON.stringify({ TagName: tc.Name || tc.Tag })
+                        body: JSON.stringify({ TagName: (tc.Name || '').trim() + '\x1F' + (tc.Tag || '').trim() })
                     }).then(function(r) { return r.json(); }).then(function(res) {
                         console.log('[HSC] ApplyTagHomeSections', tc.Name || tc.Tag, res);
                     }).catch(function(e) { console.warn('[HSC] ApplyTagHomeSections failed', tc.Name || tc.Tag, e); });
@@ -16562,17 +17099,6 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             syncMenu.classList.remove('open');
             setOtherOpen(false);
         }
-        // Starts one of HSC's tasks through the plugin, so the tasks hidden from Emby's Scheduled
-        // Tasks (which Emby's own task list may leave out) can be run here too.
-        function startHscTask(key) {
-            var headers = { 'Content-Type': 'application/json' };
-            var token = window.ApiClient.accessToken && window.ApiClient.accessToken();
-            if (token) headers['X-Emby-Token'] = token;
-            return fetch(window.ApiClient.getUrl('HomeScreenCompanion/RunTask'), {
-                method: 'POST', headers: headers, body: JSON.stringify({ Key: key })
-            }).then(function (r) { return r.json(); });
-        }
-
         function runTask(key, label) {
             startHscTask(key).then(function (res) {
                 window.Dashboard.alert(res && res.Success ? (res.Message || label + ' started!') : 'Could not start ' + label + (res && res.Message ? ': ' + res.Message : ''));
@@ -16761,11 +17287,17 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 view.querySelector('#chkTopListMirrorCollections').checked = config.TopListMirrorCollections || false;
                 view.querySelector('#chkTopListOmitGenresAndStudios').checked = config.TopListOmitGenresAndStudios !== false;
                 view.querySelector('#chkTopListShowsOutOfFavorites').checked = config.TopListShowsOutOfFavorites !== false;
+                view.querySelector('#chkMergeTopListMovies').checked = config.MergeTopListMovies !== false;
+                view.querySelector('#txtTopListVersionName').value = config.TopListVersionName || '';
+                updateVersionNamePreview(view);
                 view.querySelector('#chkHideTopListLibraries').checked = config.HideTopListLibraries !== false;
                 view.querySelector('#chkShowCopyPasteButtons').checked = config.ShowCopyPasteButtons || false;
                 view.querySelector('#chkShowImportCollectionButton').checked = config.ShowImportCollectionButton || false;
                 view.querySelector('#chkShowMissingTitles').checked = !!config.ShowMissingTitles;
                 view.querySelector('#chkHideLiveTvRecordings').checked = !!config.HideLiveTvRecordings;
+                // Anything but "Keep" is the default "Mark" (as the server reads it, MarksInactive).
+                view.querySelector('#selInactiveRowTitle').value = String(config.InactiveRowTitle || '').trim().toLowerCase() === 'keep' ? 'Keep' : 'Mark';
+                renderUserGroups(view, config.UserGroups || []);
                 view.querySelector('#chkMissingIncludeGaps').checked = !!config.MissingIncludeGaps;
                 view.querySelector('#chkMissingExportToFile').checked = !!config.MissingExportToFile;
                 view.querySelector('#txtMissingExportFolder').value = config.MissingExportFolder || '';
@@ -16849,10 +17381,40 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             btn.addEventListener('click', function () {
                 var target = this.getAttribute('data-page-tab');
                 var wasDirty = hasDirtyState();
-                if (wasDirty && !confirm('You have unsaved changes. Leave this tab and discard changes?')) return;
+                // A restored draft is discarded too (owner 2026-12-23), but the question says so.
+                var draftBar = view.querySelector('.hsc-draft-bar');
+                var restored = draftBar && draftBar.style.display !== 'none';
+                if (wasDirty && !confirm(restored
+                    ? 'You have unsaved changes from last time. If you continue, they are discarded. Leave this tab anyway?'
+                    : 'You have unsaved changes. Leave this tab and discard changes?')) return;
                 if (wasDirty) { writeLeaveState(null); hideDraftBar(); loadConfig(); }
                 showPageTab(target);
             });
+        });
+
+        // Settings > User groups: New group / Delete, and the user lists follow every edit.
+        view.addEventListener('click', function (e) {
+            var box = view.querySelector('#userGroupList');
+            if (!box) return;
+            if (e.target.closest('#btnAddUserGroup')) {
+                if (!box.dataset.loaded) { window.Dashboard.alert('The users are still loading. Try again in a moment.'); return; }
+                box.insertAdjacentHTML('beforeend', userGroupCardHtml({ Name: '', UserIds: [] }, box._ugUsers || []));
+                var nm = box.lastElementChild.querySelector('.txtUserGroupName'); if (nm) nm.focus();
+                userGroupsChanged(view);
+                setTimeout(checkFormState, 0);
+                return;
+            }
+            var del = e.target.closest('.btnRemoveUserGroup');
+            if (del && box.contains(del)) {
+                del.closest('.hsc-user-group').remove();
+                userGroupsChanged(view);
+                setTimeout(checkFormState, 0);
+            }
+        }, rootOpts);
+        ['input', 'change'].forEach(function (ev) {
+            view.addEventListener(ev, function (e) {
+                if (e.target.closest && e.target.closest('#userGroupList')) userGroupsChanged(view);
+            }, rootOpts);
         });
 
         // AI: OpenAI-compatible connections (Add / Remove) and the Model dropdowns.
