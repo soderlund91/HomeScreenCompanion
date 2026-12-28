@@ -189,13 +189,7 @@ namespace HomeScreenCompanion
             }
             else try
             {
-                bool detached = BestCopy.DetachFromOtherFilm(copy, target, libraryManager);
-                if (detached) writes++;
-                if (copy.Id != target.Id && (detached || !IsMerged(copy, target)))
-                {
-                    GentleMode.Timed("top-list merge", () => libraryManager.MergeItems(new[] { target, copy }));
-                    writes += 2;
-                }
+                writes += BestCopy.Link(target, new[] { copy }, libraryManager, "top-list merge");
             }
             catch (Exception ex) { warn($"Top-list copy '{copy.Name}' could not be merged with '{target.Name}': {ex.Message}"); }
 

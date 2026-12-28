@@ -1415,7 +1415,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var t in toRemove) { item.RemoveTag(t); tagsRemoved++; tagRemovedByTag[t] = tagRemovedByTag.GetValueOrDefault(t) + 1; }
                         foreach (var t in toAdd) { item.AddTag(t); tagsAdded++; tagAddedByTag[t] = tagAddedByTag.GetValueOrDefault(t) + 1; }
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex)
                         {
                             _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}");
@@ -1454,7 +1454,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var t in toRemove) { item.RemoveTag(t); tagsRemoved++; tagRemovedByTag[t] = tagRemovedByTag.GetValueOrDefault(t) + 1; }
                         foreach (var t in toAdd) { item.AddTag(t); tagsAdded++; tagAddedByTag[t] = tagAddedByTag.GetValueOrDefault(t) + 1; }
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex)
                         {
                             _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}");
@@ -1493,7 +1493,7 @@ namespace HomeScreenCompanion
                     {
                         foreach (var t in toRemove) { item.RemoveTag(t); tagsRemoved++; tagRemovedByTag[t] = tagRemovedByTag.GetValueOrDefault(t) + 1; }
                         foreach (var t in toAdd) { item.AddTag(t); tagsAdded++; tagAddedByTag[t] = tagAddedByTag.GetValueOrDefault(t) + 1; }
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex)
                         {
                             _log.Warn($"Could not save tags for season '{item.Name}': {ex.Message}");
@@ -3205,7 +3205,7 @@ namespace HomeScreenCompanion
                 if (!dryRun)
                 {
                     ApplyTagChanges(item, changes, shouldHave);
-                    try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                    try { SaveTags(item); }
                     catch (Exception ex) { _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}"); }
                     GentleMode.Wrote(cancellationToken);
                     if (++updateCount % 25 == 0) await Task.Yield();
@@ -3261,7 +3261,7 @@ namespace HomeScreenCompanion
                     if (!dryRun)
                     {
                         ApplyTagChanges(ep, changesEp, shouldHaveEp);
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(ep, ep.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(ep); }
                         catch (Exception ex) { _log.Warn($"Could not save tags for episode '{ep.Name}': {ex.Message}"); }
                         GentleMode.Wrote(cancellationToken);
                         if (++updateCount % 25 == 0) await Task.Yield();
@@ -3319,7 +3319,7 @@ namespace HomeScreenCompanion
                     if (!dryRun)
                     {
                         ApplyTagChanges(season, changesSeason, shouldHaveSeason);
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(season, season.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(season); }
                         catch (Exception ex) { _log.Warn($"Could not save tags for season '{season.Name}': {ex.Message}"); }
                         GentleMode.Wrote(cancellationToken);
                         if (++updateCount % 25 == 0) await Task.Yield();
@@ -3370,7 +3370,7 @@ namespace HomeScreenCompanion
                         if (!dryRun)
                         {
                             item.RemoveTag(orphan);
-                            try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                            try { SaveTags(item); }
                             catch (Exception ex) { _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}"); }
                             GentleMode.Wrote(cancellationToken);
                             if (++updateCount % 25 == 0) await Task.Yield();
@@ -3707,7 +3707,7 @@ namespace HomeScreenCompanion
                     if (!dryRun)
                     {
                         item.RemoveTag(offTag);
-                        try { GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null)); }
+                        try { SaveTags(item); }
                         catch (Exception ex) { _log.Warn($"Could not save tags for '{item.Name}': {ex.Message}"); }
                         GentleMode.Wrote(cancellationToken);
                     }
@@ -8892,6 +8892,13 @@ namespace HomeScreenCompanion
                 : !string.IsNullOrEmpty(item.PresentationUniqueKey) ? "puk:" + item.PresentationUniqueKey : null;
         }
 
+        // The items were read when the run started: a film may have been merged since (BestCopy.Link).
+        private void SaveTags(BaseItem item)
+        {
+            BestCopy.KeepVersionKey(item, _libraryManager);
+            GentleMode.Timed("tag save", () => _libraryManager.UpdateItem(item, item.Parent, ItemUpdateType.MetadataEdit, null));
+        }
+
         /// <summary>
         /// VersionKey where one copy per film is chosen (collection, ranked collection, top-list): the
         /// versions a hand-picked or pinned film came in with are that film, also when one of them has
@@ -9397,7 +9404,7 @@ namespace HomeScreenCompanion
 
                 // A film in the chosen libraries more than once: its first copy, or with "Prioritize
                 // high quality" its best (BestCopy), at the first one's place.
-                if (BestCopy.Enabled) items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
+                items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 // Folder: the film's own ("Title (Year)"); Files: the path of its files there without
                 // extension ("…/4K - top-list", TopListFiles).

@@ -3022,7 +3022,7 @@ public class HomeScreenCompanionService : IService
 
                 // First pass: deduplicate and preserve query order. A film in the chosen libraries more
                 // than once: its first copy, or with "Prioritize high quality" its best (as the runs do).
-                if (BestCopy.Enabled) items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
+                items = BestCopy.OnePerFilm(items.Where(i => !string.IsNullOrEmpty(i.Path)).ToList());
                 var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var selected = new List<(string Files, BaseItem Item)>();   // Files: path without extension (TopListFiles)
                 var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

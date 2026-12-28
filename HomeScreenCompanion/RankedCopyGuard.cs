@@ -188,7 +188,7 @@ namespace HomeScreenCompanion
                     _logger?.Info($"[Ranked] [Dry run] '{copy.Name}': {RunLog.Plural(parts.Count - 1, "version")} would be merged with the film again");
                 else if (parts.Count > 1)
                 {
-                    lm.MergeItems(parts.ToArray());
+                    BestCopy.Link(film, parts.Skip(1).ToList(), lm, "merge");
                     _logger?.Info($"[Ranked] '{copy.Name}': {RunLog.Plural(parts.Count - 1, "version")} merged with the film again");
                     fixedAny = true;
                 }

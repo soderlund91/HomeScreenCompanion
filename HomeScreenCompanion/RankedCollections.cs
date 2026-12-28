@@ -516,14 +516,7 @@ namespace HomeScreenCompanion
             // chosen, "Prioritize high quality") leaves that one first: Emby's merge would join the two.
             try
             {
-                bool detached = BestCopy.DetachFromOtherFilm(copy, film, libraryManager);
-                if (detached) writes++;
-                bool merged = !detached && film is Video v && v.GetAlternateVersionIds().Contains(copy.InternalId);
-                if (!merged && copy.Id != film.Id)
-                {
-                    GentleMode.Timed("merge", () => libraryManager.MergeItems(new[] { film, copy }));
-                    writes += 2;
-                }
+                writes += BestCopy.Link(film, new[] { copy }, libraryManager, "merge");
             }
             catch (Exception ex) { log.Warn($"Ranked copy '{copy.Name}' could not be merged with '{film.Name}': {ex.Message}"); }
             return (reranked, writes, needsProbe);

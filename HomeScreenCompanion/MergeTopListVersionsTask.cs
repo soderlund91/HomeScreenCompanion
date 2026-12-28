@@ -215,8 +215,7 @@ namespace HomeScreenCompanion
                 try
                 {
                     // Still a version of another film: leaves it first (Emby's merge would join the two films).
-                    BestCopy.DetachFromOtherFilm(li, primary, libraryManager);
-                    libraryManager.MergeItems(new[] { primary, li });
+                    BestCopy.Link(primary, new[] { li }, libraryManager, "top-list merge");
                     QueueStrmProbe(providerManager, fileSystem, li, libraryManager, primary);
                     merged++;
                     _log.Debug($"  '{li.Name}' linked to '{primary.Name}'");
@@ -286,11 +285,7 @@ namespace HomeScreenCompanion
                     // Already a version of it (the real-time handler links new copies too). Still a
                     // version of another film: leaves it first (Emby's merge would join the two films).
                     if (!TopListCopies.Merge) TopListCopies.Unlink(li, libraryManager);
-                    else
-                    {
-                        bool detached = BestCopy.DetachFromOtherFilm(li, primary, libraryManager);
-                        if (detached || !TopListCopies.IsMerged(li, primary)) libraryManager.MergeItems(new[] { primary, li });
-                    }
+                    else BestCopy.Link(primary, new[] { li }, libraryManager, "top-list merge");
                     QueueStrmProbe(providerManager, fileSystem, li, libraryManager, primary);
                     merged++;
                 }
