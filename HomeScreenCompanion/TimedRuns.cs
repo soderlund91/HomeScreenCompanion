@@ -1,3 +1,5 @@
+using MediaBrowser.Controller.Entities.TV;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Plugins;
 using MediaBrowser.Model.Logging;
 using System;
@@ -26,7 +28,8 @@ namespace HomeScreenCompanion
     /// Sources: External, Smart Playlist, Local Collection and Local Playlist. Not Manual (nothing
     /// changes by itself), not Rotating from existing (its own rotation), not Your Next Watch, not
     /// AI (it keeps its own "Refresh every N days"). Recently Added TV (RecentTv) has no setting for it:
-    /// it is always looked at every hour, and run only when its row would change.
+    /// it is always looked at every hour and a little after new episodes were added (TimedRunsEntryPoint),
+    /// and run only when its row would change.
     /// </summary>
     internal static class TimedRuns
     {
@@ -117,31 +120,74 @@ namespace HomeScreenCompanion
     /// no run yet, one after the other. Each waits for a running sync (RunGate) and is left out
     /// when that sync updated it. Reads the saved settings each time (rule 7: a run then works on
     /// the settings it started with). Cheap when nothing is due: a comparison of times.
+    ///
+    /// Recently Added TV sources are also looked at when episodes were added to the library (owner
+    /// 2026-12-31): once no more have come for two minutes, and at least every ten minutes while they
+    /// keep coming. Emby waits for every handler of its event, so the event only sets the timer. Not in
+    /// a dry run: the hourly check then logs what would change, once an hour.
     /// </summary>
     public class TimedRunsEntryPoint : IServerEntryPoint
     {
         private static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(2);
+        // A scan adds episodes in a burst, and their season and episode numbers may come a moment later.
+        private static readonly TimeSpan AddedQuiet = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan AddedMaxWait = TimeSpan.FromMinutes(10);
 
+        private readonly ILibraryManager _libraryManager;
         private readonly PluginLogger _logger;
         private readonly object _lock = new object();
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
-        private Timer? _timer;
-        private bool _checking, _again;
+        private Timer? _timer, _addedTimer;
+        private DateTime? _addedSince;   // UTC: the first episode added since the last look
+        private bool _checking, _hourDue, _addedDue;
 
         // Periods a dry run has simulated (key → period start), so a dry run logs each one once.
         private readonly Dictionary<string, DateTime> _simulated = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
-        public TimedRunsEntryPoint(ILogManager logManager)
+        public TimedRunsEntryPoint(ILibraryManager libraryManager, ILogManager logManager)
         {
+            _libraryManager = libraryManager;
             _logger = PluginLog.Wrap(logManager.GetLogger("HomeScreenCompanion_TimedRuns"), "Timed runs");
         }
 
-        public void Run() => Arm(StartupDelay);
+        public void Run()
+        {
+            _libraryManager.ItemAdded += OnItemAdded;
+            Arm(StartupDelay);
+        }
 
         public void Dispose()
         {
+            _libraryManager.ItemAdded -= OnItemAdded;
             _stop.Cancel();
-            lock (_lock) { _timer?.Dispose(); _timer = null; }
+            lock (_lock)
+            {
+                _timer?.Dispose(); _timer = null;
+                _addedTimer?.Dispose(); _addedTimer = null;
+            }
+        }
+
+        private void OnItemAdded(object sender, ItemChangeEventArgs e)
+        {
+            try
+            {
+                if (!(e.Item is Episode episode) || episode.IsVirtualItem) return;
+                var config = Plugin.Instance?.Configuration;
+                if (config?.Tags == null || config.DryRunMode || !config.Tags.Any(t => t.Active && RecentTv.Is(t))) return;
+                if (!TopListCollectionMirror.IsOriginal(episode)) return;
+                lock (_lock)
+                {
+                    if (_stop.IsCancellationRequested) return;
+                    var now = DateTime.UtcNow;
+                    _addedSince ??= now;
+                    var wait = _addedSince.Value + AddedMaxWait - now;
+                    if (wait > AddedQuiet) wait = AddedQuiet;
+                    if (wait < TimeSpan.Zero) wait = TimeSpan.Zero;
+                    if (_addedTimer == null) _addedTimer = new Timer(_ => Fire(true), null, wait, Timeout.InfiniteTimeSpan);
+                    else _addedTimer.Change(wait, Timeout.InfiniteTimeSpan);
+                }
+            }
+            catch (Exception ex) { PluginLog.Swallowed(ex); }
         }
 
         private void Arm(TimeSpan delay)
@@ -149,7 +195,7 @@ namespace HomeScreenCompanion
             lock (_lock)
             {
                 if (_stop.IsCancellationRequested) return;
-                if (_timer == null) _timer = new Timer(_ => Fire(), null, delay, Timeout.InfiniteTimeSpan);
+                if (_timer == null) _timer = new Timer(_ => Fire(false), null, delay, Timeout.InfiniteTimeSpan);
                 else _timer.Change(delay, Timeout.InfiniteTimeSpan);
             }
         }
@@ -163,33 +209,41 @@ namespace HomeScreenCompanion
             return wait > TimeSpan.Zero ? wait : TimeSpan.FromSeconds(5);
         }
 
-        private void Fire()
+        // The whole hour, or (added) the wait after new episodes, is up.
+        private void Fire(bool added)
         {
-            Arm(UntilNextHour());
+            if (!added) Arm(UntilNextHour());
             lock (_lock)
             {
-                // Still working through an earlier hour (long runs): look again when it is done.
-                if (_checking) { _again = true; return; }
+                if (added) { _addedDue = true; _addedSince = null; }
+                else _hourDue = true;
+                // Still working through an earlier check (long runs): it looks again when it is done.
+                if (_checking) return;
                 _checking = true;
             }
             Task.Run(async () =>
             {
                 try
                 {
-                    bool more;
-                    do
+                    while (true)
                     {
-                        await CheckAsync(_stop.Token).ConfigureAwait(false);
-                        lock (_lock) { more = _again; _again = false; }
-                    } while (more && !_stop.IsCancellationRequested);
+                        bool hour, episodes;
+                        lock (_lock)
+                        {
+                            hour = _hourDue; episodes = _addedDue;
+                            _hourDue = _addedDue = false;
+                            if ((!hour && !episodes) || _stop.IsCancellationRequested) { _checking = false; return; }
+                        }
+                        try { await CheckAsync(hour, episodes, _stop.Token).ConfigureAwait(false); }
+                        catch (Exception ex) when (!(ex is OperationCanceledException)) { _logger.Error("Timed runs: check failed: " + ex.Message); }
+                    }
                 }
-                catch (OperationCanceledException) { }
-                catch (Exception ex) { _logger.Error("Timed runs: check failed: " + ex.Message); }
-                finally { lock (_lock) _checking = false; }
+                catch (OperationCanceledException) { lock (_lock) _checking = false; }
             });
         }
 
-        private async Task CheckAsync(CancellationToken cancellationToken)
+        // hour: the sources whose period has no run yet. added: Recently Added TV sources, whatever their period.
+        private async Task CheckAsync(bool hour, bool added, CancellationToken cancellationToken)
         {
             var config = Plugin.Instance?.Configuration;
             var task = HomeScreenCompanionTask.Instance;
@@ -205,7 +259,9 @@ namespace HomeScreenCompanion
             {
                 var t = group.First();
                 var period = TimedRuns.PeriodStart(TimedRuns.Hours(t), now);
-                if (done.TryGetValue(group.Key, out var last) && last >= period) continue;
+                // Never "done already": whether the row would change decides (RunTimedAsync).
+                if (added && RecentTv.Is(t) && !config.DryRunMode) { due.Add((t, group.Key, DateTime.MaxValue)); continue; }
+                if (!hour || (done.TryGetValue(group.Key, out var last) && last >= period)) continue;
                 if (config.DryRunMode)
                 {
                     lock (_simulated)
@@ -226,7 +282,7 @@ namespace HomeScreenCompanion
                     var (ran, gs, dry) = await task.RunTimedAsync(name, key, period, cancellationToken).ConfigureAwait(false);
                     if (!ran) continue;   // a sync updated it while this waited
                     if (gs == null) { _logger.Info("Timed run: not run ({0})", name); continue; }
-                    _logger.Info("{0}Timed run: {1} ({2})", dry ? "Dry run — " : "", Describe(gs, dry), name);
+                    _logger.Info("{0}: {1} ({2})", period == DateTime.MaxValue ? "New episodes" : dry ? "Dry run — Timed run" : "Timed run", Describe(gs, dry), name);
                     foreach (var e in gs.Errors) _logger.Warn("Timed run ({0}): {1}", name, e);
                     foreach (var w in gs.Warnings) _logger.Warn("Timed run ({0}): {1}", name, w);
                 }

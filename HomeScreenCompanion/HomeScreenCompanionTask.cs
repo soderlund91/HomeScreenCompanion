@@ -1999,7 +1999,8 @@ namespace HomeScreenCompanion
         /// Timed runs: a whole Run Group for one source (tags, collection, playlists, home rows,
         /// top-list), with the page's log and last-run status left as they are (one line in the
         /// plugin's log, written by the caller). Waits for a running sync; Ran is false when that
-        /// sync updated the source in this period already. Marks the period done unless a dry run.
+        /// sync updated the source in this period already (periodStart DateTime.MaxValue: never counted as
+        /// done, new episodes for Recently Added TV). Marks the period done unless a dry run.
         /// </summary>
         internal async Task<(bool Ran, GroupRunStats? Stats, bool DryRun)> RunTimedAsync(string entryName, string groupKey, DateTime periodStart, CancellationToken cancellationToken)
         {
@@ -2014,7 +2015,7 @@ namespace HomeScreenCompanion
                 var current = saved?.Tags?.FirstOrDefault(t => string.Equals(GroupKey(t), groupKey, StringComparison.OrdinalIgnoreCase));
                 if (current == null || !current.Active || !TimedRuns.On(current) || !IsScheduleActive(current.ActiveIntervals, started))
                     return (false, null, false);
-                // Looked at every hour: nothing is run or written while the row stays the same.
+                // Looked at every hour and after new episodes: nothing is run or written while the row stays the same.
                 if (RecentTv.Is(current) && RecentTv.UpToDate(current, _libraryManager, _jsonSerializer)) return (false, null, false);
                 bool dry = Plugin.Instance?.Configuration?.DryRunMode ?? true;
                 IsRunning = true;

@@ -22,7 +22,8 @@ namespace HomeScreenCompanion
     /// added, so a season that was there already can stand a little lower than its newest episode
     /// would. Only the row is made: Normalize switches everything else off.
     ///
-    /// Updated by every full sync and once an hour (TimedRuns), when something changed.
+    /// Updated by every full sync, a few minutes after episodes were added and once an hour
+    /// (TimedRunsEntryPoint), when something changed.
     /// </summary>
     internal static class RecentTv
     {

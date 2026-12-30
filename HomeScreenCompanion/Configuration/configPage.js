@@ -3647,7 +3647,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // ---- Recently Added TV source (RecentTv.cs) ----
     var RECENT_TV = 'RecentTv';
     var RECENT_TV_NAME = 'Recently Added TV';
-    var RECENT_TV_HINT = 'One home row with the latest episodes, seasons and shows in your library, newest first. Pick the users on the Home Screen tab; the row updates by itself every hour.';
+    var RECENT_TV_HINT = 'One home row with the latest episodes, seasons and shows in your library, newest first. Pick the users on the Home Screen tab; the row updates by itself a few minutes after new episodes are added.';
     // What the row must be to show its entries, newest first (RecentTv.RowSettings).
     var RECENT_TV_ROW = { SectionType: 'items', ItemTypes: '["Series","Season","Episode"]', SortBy: 'DateCreated,SortName', SortOrder: 'Descending', _queryIsPlayed: '' };
 
