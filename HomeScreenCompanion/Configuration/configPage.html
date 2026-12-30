@@ -1027,6 +1027,11 @@
         .tag-row.hsc-rotating .tag-tab[data-tab="playlist"], .tag-row.hsc-rotating .tag-tab[data-tab="advanced"],
         .tag-row.hsc-rotating .source-mediainfo-container, .tag-row.hsc-rotating .toplist-tab,
         .tag-row.hsc-rotating .hse-st-field { display: none !important; }
+        /* Recently Added TV: it only makes its home row (and the tag behind it). */
+        .tag-row.hsc-recent .tag-tab[data-tab="tag"], .tag-row.hsc-recent .tag-tab[data-tab="collection"],
+        .tag-row.hsc-recent .tag-tab[data-tab="playlist"], .tag-row.hsc-recent .tag-tab[data-tab="advanced"],
+        .tag-row.hsc-recent .source-mediainfo-container, .tag-row.hsc-recent .toplist-tab,
+        .tag-row.hsc-recent .hsc-prio-field { display: none !important; }
         .hsc-callout.danger > .md-icon { color: var(--hsc-danger-text); }
         .hsc-callout.success { background: rgba(82,181,75,0.08); border-color: rgba(82,181,75,0.3); }
         .hsc-callout.success > .md-icon { color: var(--hsc-primary-text); }
@@ -2833,6 +2838,10 @@
                         <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">autorenew</i> Rotating from existing</div>
                         One home row that shows one of your collections, tags or playlists, and the next one every few days, like a <em>Now Showing</em> row. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-rotating').scrollIntoView({behavior:'smooth'});return false;">More below</a>.
                     </div>
+                    <div class="src-card">
+                        <div class="src-card-title"><i class="md-icon" style="font-size:1.1em;color:var(--plugin-popup-muted);">live_tv</i> Recently Added TV</div>
+                        One home row with the latest TV in your library, newest first: a single new episode, a whole season or a whole show, depending on what was added. <a href="javascript:void(0)" class="help-link" onclick="this.closest('.modal-body-scroll').querySelector('#help-more-recenttv').scrollIntoView({behavior:'smooth'});return false;">More below</a>.
+                    </div>
                 </div>
                 <div class="help-feature-row">
                     <i class="md-icon help-feat-icon">folder</i>
@@ -2902,9 +2911,20 @@
                             <li>Not on a source that is off or outside its schedule. Dry Run changes nothing.</li>
                         </ul></div>
                 </div>
+                <div id="help-more-recenttv" class="help-feature-row">
+                    <i class="md-icon help-feat-icon">live_tv</i>
+                    <div><strong>Recently Added TV</strong> — makes one home row with the latest TV additions. Pick the type, tick the users on the <em>Home Screen</em> tab and save. It only makes that row, so the Tag, Collection, Playlist and Blacklist tabs are hidden (a tag with the source's name works behind the row).
+                        <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
+                            <li><strong>Grouping</strong> — episodes of a show added within 24 hours of each other are one entry: one episode is shown as the episode, several from the same season as the season, and several seasons as the show.</li>
+                            <li><strong>Number of titles</strong> — how many entries the row holds (30 by default). They are the newest ones, however long ago they were added.</li>
+                            <li><strong>Entries per show</strong> — <em>One entry per show</em> shows each show once, with its latest addition. With <em>Multiple entries per show</em> a show can appear several times, for example a season added on Monday and a new episode added on Friday. The same season or show is never in the row twice.</li>
+                            <li><strong>Updates</strong> — every hour by itself, and on every full sync. What users have watched makes no difference.</li>
+                            <li><strong>Order</strong> — Emby sorts the row on the date each entry was added. A season you already had keeps its own date, so when it gets several new episodes at once it can stand a little further back.</li>
+                        </ul></div>
+                </div>
                 <div id="help-more-randompick" class="help-feature-row">
                     <i class="md-icon help-feat-icon">shuffle</i>
-                    <div><strong>Pinned titles and Random pick</strong> — in the <em>Title selection</em> panel at the bottom of the Source tab, on every source type that tags titles (not <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em> or <em>Your Next Watch</em>).
+                    <div><strong>Pinned titles and Random pick</strong> — in the <em>Title selection</em> panel at the bottom of the Source tab, on every source type that tags titles (not <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em>, <em>Recently Added TV</em> or <em>Your Next Watch</em>).
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
                             <li><em>Pinned titles</em> (Advanced): search and add any movie or show in your library. They always get the source's tag, collection and playlist, even when the source itself does not have them. The source's filters and blacklist do not take them out. A film's merged versions are one title in the search and all get the tag.</li>
                             <li>A pinned title stays pinned when Emby makes it a new item (a replaced file or a moved folder): the next sync finds it again by its IMDb, TMDb or TVDb id, always the library's own item, never one of HSC's copies. A title that is nowhere in the library stays in the list as <em>Not found</em>.</li>
@@ -2946,7 +2966,7 @@
                 </div>
                 <div id="help-more-filters" class="help-feature-row">
                     <i class="md-icon help-feat-icon">filter_list</i>
-                    <div><strong>Filters on any source</strong> — every source type, not just Smart Playlist, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself. The same rules as in a Smart Playlist then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. The filters are applied before <em>Max</em>, so the limit counts only titles that pass.</div>
+                    <div><strong>Filters on any source</strong> — every source type, not just Smart Playlist, has a <em>Filters</em> panel near the bottom of its Source tab (click its heading to open it), except <em>Manual List</em>, where you pick the titles yourself, <em>Rotating from existing</em> and <em>Recently Added TV</em>. The same rules as in a Smart Playlist then narrow the list down, for example a Trakt list with only <em>Unwatched</em> titles, or only <em>4K</em> ones. The filters are applied before <em>Max</em>, so the limit counts only titles that pass.</div>
                 </div>
                 <!-- 2b. YOUR NEXT WATCH -->
                 <div id="help-sec-2b" class="help-section">
@@ -3415,7 +3435,7 @@
                 </div>
                 <div class="help-feature-row" style="margin-bottom:0;">
                     <i class="md-icon help-feat-icon">sync</i>
-                    <div><strong>When it runs</strong> — Home rows from sources and top-lists are updated on every sync. <em>Copy &amp; Sync</em> only runs when you start it, see above. <em>Row Shuffle</em> and <em>Rotating from existing</em> change by themselves at the time you chose, within 15 minutes.</div>
+                    <div><strong>When it runs</strong> — Home rows from sources and top-lists are updated on every sync. <em>Copy &amp; Sync</em> only runs when you start it, see above. <em>Row Shuffle</em> and <em>Rotating from existing</em> change by themselves at the time you chose, within 15 minutes. <em>Recently Added TV</em> updates every hour.</div>
                 </div>
 
                 <!-- 7b. TOP-LIST -->
@@ -3660,7 +3680,7 @@
                             <li><strong>Tag &amp; Collection Sync</strong> — the full sync; every day at 04:00 by default.</li>
                             <li><strong>Home Screen Sync</strong> — Copy &amp; Sync. No schedule of its own: start it from <strong>Run</strong>, or add a schedule here.</li>
                             <li><strong>Random pick</strong> — checks every 15 minutes and makes a new pick for sources with <em>Random pick</em> when their hour, day or week has changed. Also under <strong>Run → Other</strong>.</li>
-                            <li>The rest is not listed there and runs by itself: the Continue Watching bump (every 6 hours, and when new episodes are added), Original-language posters (once a day, and after new titles are added), the top-list rows (when a library is created in Emby), and <em>Timed runs</em> on a source (at whole hours).</li>
+                            <li>The rest is not listed there and runs by itself: the Continue Watching bump (every 6 hours, and when new episodes are added), Original-language posters (once a day, and after new titles are added), the top-list rows (when a library is created in Emby), and <em>Timed runs</em> on a source and <em>Recently Added TV</em> (at whole hours).</li>
                             <li><em>Schedule Switch</em> is not listed either: every 15 minutes it starts the sync when a source's schedule starts or ends, and makes the changes that are due in <em>Row Shuffle</em> and <em>Rotating from existing</em>.</li>
                         </ul></div>
                 </div>

@@ -115,9 +115,9 @@ namespace HomeScreenCompanion
             return result;
         }
 
-        // A source whose row could be one of these: not a rotating source, Your Next Watch or a top-list.
+        // A source whose row could be one of these: not a rotating source, Your Next Watch, Recently Added TV or a top-list.
         private static bool CanHaveRows(TagConfig tc)
-            => !RotatingRow.Is(tc) && !string.Equals(tc.SourceType, "NextWatch", StringComparison.OrdinalIgnoreCase) && !SourceTopLists.IsOn(tc);
+            => !RotatingRow.Is(tc) && !RecentTv.Is(tc) && !string.Equals(tc.SourceType, "NextWatch", StringComparison.OrdinalIgnoreCase) && !SourceTopLists.IsOn(tc);
 
         // The source settings that give this row: its title, type, look, sorting, media type and libraries.
         internal static Dictionary<string, string> SettingsOf(ContentSection s, string type)

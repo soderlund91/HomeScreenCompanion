@@ -1887,16 +1887,16 @@ public class HomeScreenCompanionService : IService
                 Warnings = preview.Warnings,
                 Note = preview.Note,
                 // The dialog loads a poster per row; thousands of rows swamp Emby's image server.
-                Items = preview.Items.Take(PreviewMaxItems).Select(i => new PreviewSourceItem
+                Items = preview.Items.Take(PreviewMaxItems).Select(i => (i, Poster: RecentTv.Is(source) ? RecentTv.PosterOf(i) : i)).Select(p => { var i = p.i; return new PreviewSourceItem
                 {
-                    Id = i.Id.ToString("N"),
-                    Name = i.Name ?? "",
+                    Id = p.Poster.Id.ToString("N"),   // what the poster is loaded from
+                    Name = RecentTv.Is(source) ? RecentTv.Label(i) : i.Name ?? "",
                     Type = i.GetType().Name,
                     Year = i.ProductionYear,
                     Viewers = showViewers && preview.Viewers.TryGetValue(i.Id, out var v) ? v : (int?)null,
                     Reason = preview.Reasons.TryGetValue(i.Id, out var why) ? why : "",
-                    ImageTag = i.HasImage(ImageType.Primary) ? (i.GetImageInfo(ImageType.Primary, 0)?.DateModified.Ticks.ToString() ?? "") : ""
-                }).ToList()
+                    ImageTag = p.Poster.HasImage(ImageType.Primary) ? (p.Poster.GetImageInfo(ImageType.Primary, 0)?.DateModified.Ticks.ToString() ?? "") : ""
+                }; }).ToList()
             };
         }
 
@@ -4747,6 +4747,7 @@ public class HomeScreenCompanionService : IService
                 if (response.Applied.Count == 0)
                     return Fail(response, "Nothing selected to restore, or the selected sections are not present in the file.");
 
+                RecentTv.Normalize(config, _jsonSerializer);
                 // The rows and playlists made since the backup stay tracked (RestoredTracking).
                 RestoredTracking.Keep(tagsBefore, listsBefore, config, id => IsKnownUser(knownUsers, id));
                 // As a settings save does: each source with Top-List on has its list (one the backup

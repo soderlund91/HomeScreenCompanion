@@ -45,6 +45,15 @@ namespace HomeScreenCompanion
             }
         }
 
+        /// <summary>Every library but these (no ids: all). Used by RecentTv.</summary>
+        internal static TopListLibraries Except(IEnumerable<string> ids, ILibraryManager libraryManager)
+        {
+            var left = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
+            if (left.Count == 0) return new TopListLibraries(null, false);
+            return new TopListLibraries(libraryManager.GetVirtualFolders().Where(f => string.IsNullOrEmpty(f.ItemId) || !left.Contains(f.ItemId))
+                .SelectMany(f => f.Locations ?? Array.Empty<string>()).Where(l => !string.IsNullOrEmpty(l)).Select(Norm).ToList(), false);
+        }
+
         /// <summary>What a run filters by: a source's list only, a manual list is what was picked for it.</summary>
         internal static TopListLibraries ForRun(TopListHomeSection tl, ILibraryManager libraryManager) =>
             For(tl.FromSource ? tl.LibraryIds : null, libraryManager);

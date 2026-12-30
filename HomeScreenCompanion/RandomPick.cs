@@ -40,8 +40,8 @@ namespace HomeScreenCompanion
         public const string EveryHour = "Hour", EveryDay = "Day", EveryWeek = "Week";
 
         // Pinned titles and Random pick apply to sources that tag titles from what they find: not to
-        // Rotating from existing (tags nothing) nor Your Next Watch (per user).
-        internal static bool Applies(TagConfig t) => !RotatingRow.Is(t) && !HomeScreenCompanionTask.IsNextWatch(t);
+        // Rotating from existing (tags nothing), Your Next Watch (per user) nor Recently Added TV (its row is the newest).
+        internal static bool Applies(TagConfig t) => !RotatingRow.Is(t) && !HomeScreenCompanionTask.IsNextWatch(t) && !RecentTv.Is(t);
 
         internal static bool On(TagConfig t) => t.RandomPick && t.Limit > 0 && Applies(t) && !SourceTopLists.IsOn(t);
 

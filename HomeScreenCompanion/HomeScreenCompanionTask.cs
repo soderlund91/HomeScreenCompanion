@@ -100,6 +100,7 @@ namespace HomeScreenCompanion
             public string? ErrorMessage;
             public int ListCount;
             public int MatchCount;
+            public string? RecentEntries;   // Recently Added TV: "1 show, 19 seasons, 10 episodes"
             public string? LimitShort;   // "9 of 10": the run put fewer titles in than Limit
             public bool EnableTag;
             public List<string> Tags = new List<string>();   // TagName and the source's extra tags
@@ -884,6 +885,16 @@ namespace HomeScreenCompanion
                             // for the most users — the same list the playlist art is drawn from.
                             matchedLocalItems = PlaylistArtItems(_nwPerUser.Values);
                         }
+                        else if (RecentTv.Is(tagConfig))
+                        {
+                            matchedLocalItems = RecentTv.Pick(tagConfig, _libraryManager, _jsonSerializer);
+                            gs.ListCount = matchedLocalItems.Count;
+                            gs.RecentEntries = RecentTv.Describe(matchedLocalItems);
+                            // Tagged below from these (shows are in allItems).
+                            foreach (var i in matchedLocalItems)
+                                if (i is MediaBrowser.Controller.Entities.TV.Season) allScannedSeasonItems.TryAdd(i.Id, i);
+                                else if (i is MediaBrowser.Controller.Entities.TV.Episode) allScannedEpisodeItems.TryAdd(i.Id, i);
+                        }
 
                         if (tagConfig.SourceType == "MediaInfo")
                         {
@@ -1233,7 +1244,7 @@ namespace HomeScreenCompanion
                         if (tagConfig.EnableTag && !tagConfig.OnlyCollection && !IsBoxSetHomeSectionEntry(tagConfig))
                         {
                             if (!tagArtSources.ContainsKey(tagName)) { tagArtSources[tagName] = tagConfig; tagArtTitles[tagName] = new List<BaseItem>(); }
-                            tagArtTitles[tagName].AddRange(matchedLocalItems);
+                            tagArtTitles[tagName].AddRange(RecentTv.Is(tagConfig) ? PlaylistArtItems(new[] { matchedLocalItems }) : matchedLocalItems);
                             foreach (var localItem in tagOutputItems)
                             {
                                 if (!desiredTagsMap.ContainsKey(localItem.Id))
@@ -2003,6 +2014,8 @@ namespace HomeScreenCompanion
                 var current = saved?.Tags?.FirstOrDefault(t => string.Equals(GroupKey(t), groupKey, StringComparison.OrdinalIgnoreCase));
                 if (current == null || !current.Active || !TimedRuns.On(current) || !IsScheduleActive(current.ActiveIntervals, started))
                     return (false, null, false);
+                // Looked at every hour: nothing is run or written while the row stays the same.
+                if (RecentTv.Is(current) && RecentTv.UpToDate(current, _libraryManager, _jsonSerializer)) return (false, null, false);
                 bool dry = Plugin.Instance?.Configuration?.DryRunMode ?? true;
                 IsRunning = true;
                 _timedRun = true;
@@ -2756,6 +2769,12 @@ namespace HomeScreenCompanion
                     // for the most users — the same list the playlist art is drawn from.
                     matchedLocalItems = PlaylistArtItems(_nextWatchPerUser.Values);
                 }
+                else if (RecentTv.Is(tagConfig))
+                {
+                    matchedLocalItems = RecentTv.Pick(tagConfig, _libraryManager, _jsonSerializer);
+                    _listCount = matchedLocalItems.Count;
+                    gs.RecentEntries = RecentTv.Describe(matchedLocalItems);
+                }
                 else if (tagConfig.SourceType == "MediaInfo")
                 {
                     IList<BaseItem> _itemsToScan;
@@ -3216,7 +3235,7 @@ namespace HomeScreenCompanion
             // Episode cleanup: remove stale tags from episodes; also tag matching episodes when episode-level targeting is active
             {
                 var (tEpClean, _, _) = EffectiveTagTargets(tagConfig);
-                bool targetsEpisodes = tagConfig.EnableTag && !tagConfig.OnlyCollection && !_isBoxSetHse && tEpClean &&
+                bool targetsEpisodes = tagConfig.EnableTag && !tagConfig.OnlyCollection && !_isBoxSetHse && (tEpClean || RecentTv.Is(tagConfig)) &&
                     (tagConfig.SourceType != "MediaInfo" || TagConfigTargetsEpisodes(tagConfig));
                 var matchedEpisodeIds = new HashSet<Guid>();
                 var allEpisodeItemsMap = new Dictionary<Guid, BaseItem>();
@@ -3275,7 +3294,7 @@ namespace HomeScreenCompanion
                 var (_, tSeaClean, _) = EffectiveTagTargets(tagConfig);
                 bool targetsSeason = tagConfig.EnableTag && !tagConfig.OnlyCollection && !_isBoxSetHse &&
                     ((tagConfig.SourceType == "MediaInfo" && TagConfigTargetsSeason(tagConfig)) ||
-                     (tagConfig.SourceType != "MediaInfo" && tSeaClean));
+                     (tagConfig.SourceType != "MediaInfo" && (tSeaClean || RecentTv.Is(tagConfig))));
                 var matchedSeasonIds = new HashSet<Guid>();
                 var allSeasonItemsMap = new Dictionary<Guid, BaseItem>();
                 if (targetsSeason)
@@ -3408,7 +3427,7 @@ namespace HomeScreenCompanion
             else
                 _log.Skip("Tagging is not enabled for this group");
             if (!dryRun && !_pickOnly && tagConfig.EnableTag && !tagConfig.OnlyCollection && !_isBoxSetHse)
-                ApplyTagArt(tagName, tagConfig, matchedLocalItems);
+                ApplyTagArt(tagName, tagConfig, RecentTv.Is(tagConfig) ? PlaylistArtItems(new[] { matchedLocalItems }) : matchedLocalItems);
 
             // Apply collection (scoped to this entry's collection only)
             int collResult = 0;
@@ -4718,13 +4737,14 @@ namespace HomeScreenCompanion
 
         // Stores each source's titles against its Limit (the "9 of 10" chip on the group's card;
         // saved with the run's config save). A source without a Limit, or not counted (-1), is
-        // recorded as having none. Your Next Watch is skipped: its Limit is per user.
+        // recorded as having none. Your Next Watch is skipped: its Limit is per user; so is Recently Added
+        // TV: a library with fewer additions than the row holds is not short of anything.
         private static void RecordLastRun(IEnumerable<(TagConfig Source, int Titles)> sources, GroupRunStats gs)
         {
             int found = 0, limit = 0;
             foreach (var (t, n) in sources)
             {
-                bool counted = t.Limit > 0 && n >= 0 && !IsNextWatch(t);
+                bool counted = t.Limit > 0 && n >= 0 && !IsNextWatch(t) && !RecentTv.Is(t);
                 t.LastRunLimit = counted ? t.Limit : 0;
                 t.LastRunCount = counted ? n : 0;
                 if (counted) { found += n; limit += t.Limit; }
@@ -8396,6 +8416,7 @@ namespace HomeScreenCompanion
                 case "LocalPlaylist":   return "Local playlist";
                 case "Manual":          return "Manual list";
                 case "NextWatch":       return "Your Next Watch";
+                case RecentTv.Type:     return "Recently Added TV";
                 case "AI":              return "AI · " + (string.IsNullOrWhiteSpace(tc.AiProvider) ? "unknown provider" : AiConnection.Label(tc.AiProvider));
                 default:
                     var url = tc.Url ?? "";
@@ -8428,6 +8449,9 @@ namespace HomeScreenCompanion
                     break;
                 case "NextWatch":
                     parts.Add($"{NextWatchUserIds(tc).Count} user(s), {(tc.Limit > 0 ? tc.Limit : NextWatchRecommender.DefaultLimit)} picks each");
+                    break;
+                case RecentTv.Type:
+                    parts.Add(tc.RecentMultiplePerShow ? "multiple entries per show" : "one entry per show");
                     break;
                 case "AI":
                     parts.Add($"prompt {tc.AiPrompt?.Length ?? 0} chars" + (tc.AiIncludeRecentlyWatched ? ", includes watch history" : ""));
@@ -8488,6 +8512,7 @@ namespace HomeScreenCompanion
             if (gs.BoxSetHse) return gs.BoxSetTaggedCount > 0 ? $"{RunLog.Plural(gs.BoxSetTaggedCount, "collection")} tagged" : "collection not found";
             if (gs.SourceType == "MediaInfo") return $"scanned {gs.ListCount:N0} items, {gs.MatchCount} matched";
             if (gs.SourceType == "NextWatch") return $"{RunLog.Plural(gs.ListCount, "user")}, {gs.MatchCount} picks";
+            if (gs.RecentEntries != null) return gs.RecentEntries;
             if (gs.SourceType == "LocalCollection" || gs.SourceType == "LocalPlaylist" || gs.SourceType == "Manual") return $"{gs.ListCount} in source, {gs.MatchCount} matched";
             return $"{gs.ListCount} in list, {gs.MatchCount} in your library";
         }
@@ -8525,6 +8550,8 @@ namespace HomeScreenCompanion
                 _log.Ok($"Scanned {gs.ListCount:N0} items  ·  {gs.MatchCount} matched your conditions");
             else if (gs.SourceType == "NextWatch")
                 _log.Ok($"Your Next Watch: {RunLog.Plural(gs.ListCount, "user")}  ·  {gs.MatchCount} picks in total");
+            else if (gs.RecentEntries != null)
+                _log.Ok($"Latest additions: {gs.RecentEntries}");
             else if (gs.SourceType == "LocalCollection" || gs.SourceType == "LocalPlaylist")
             {
                 if (gs.ListCount > 0) _log.Ok($"Source: {gs.ListCount} items  ·  {gs.MatchCount} matched");

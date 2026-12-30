@@ -472,6 +472,10 @@ namespace HomeScreenCompanion
         // The libraries the top-list takes its titles from (empty = all, see TopListLibraries).
         public List<string> TopListLibraryIds { get; set; } = new List<string>();
 
+        // Recently Added TV (RecentTv): a show can have several entries in the row, not only its latest.
+        // The number of entries is Limit.
+        public bool RecentMultiplePerShow { get; set; } = false;
+
         public DateTime LastModified { get; set; } = DateTime.MinValue;
     }
 

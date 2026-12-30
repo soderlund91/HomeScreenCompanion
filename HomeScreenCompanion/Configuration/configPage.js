@@ -1493,9 +1493,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var st = source.SourceType || '';
         var isMi = st === 'MediaInfo';
         var isNw = st === 'NextWatch';
+        var isRecent = st === RECENT_TV;
 
         var modal = openSourceTestModal('Source preview',
-            (label || tag || 'This source') + (isNw ? ' — personal picks for one user' : ' — what it would tag right now'),
+            (label || tag || 'This source') + (isNw ? ' — personal picks for one user' : isRecent ? ' — what the row would show right now' : ' — what it would tag right now'),
             isNw ? 'Reading watch history and scoring the library…' : 'Checking your library…');
         var body = modal.body;
         var users = [];
@@ -1523,8 +1524,10 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             var total = res.Total || items.length;
             var headline = isNw
                 ? '<strong style="font-size:1.4em;">' + total + '</strong> <span style="opacity:0.7;">pick' + (total === 1 ? '' : 's') + ' for this user, best first</span>'
+                : isRecent
+                ? '<strong style="font-size:1.4em;">' + total.toLocaleString() + '</strong> <span style="opacity:0.7;">title' + (total === 1 ? '' : 's') + ' in the row, newest first</span>'
                 : '<strong style="font-size:1.4em;">' + total.toLocaleString() + '</strong> <span style="opacity:0.7;">title' + (total === 1 ? '' : 's') + ' would get the tag</span>';
-            var scanned = isNw ? '' : (res.Scanned || 0).toLocaleString() + (isMi ? ' checked' : st === 'Manual' ? ' picked' : ' in the ' + (st === 'LocalPlaylist' ? 'playlist' : 'collection'));
+            var scanned = isNw || isRecent ? '' : (res.Scanned || 0).toLocaleString() + (isMi ? ' checked' : st === 'Manual' ? ' picked' : ' in the ' + (st === 'LocalPlaylist' ? 'playlist' : 'collection'));
 
             var html = '<div class="stm-summary">' + nwPickerHtml(nwUserId)
                 + '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;gap:12px;">'
@@ -1537,7 +1540,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             });
             html += '</div><div class="stm-list">';
             if (!items.length) {
-                html += '<div class="stm-empty">' + (isNw ? 'No picks — this user has nothing unwatched they can open.' : 'Nothing matches, so nothing would be tagged.') + '</div>';
+                html += '<div class="stm-empty">' + (isNw ? 'No picks — this user has nothing unwatched they can open.' : isRecent ? 'No episodes found in your library.' : 'Nothing matches, so nothing would be tagged.') + '</div>';
             }
             items.forEach(function (it, idx) {
                 var poster = it.ImageTag
@@ -1557,7 +1560,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             });
             html += '</div><div class="stm-footer"><span>'
                 + (total > items.length ? 'Showing the first ' + items.length + ' of ' + total.toLocaleString() + '. ' : '')
-                + (isNw ? 'The order of their playlist and home row.' : 'Unsaved settings — nothing is tagged.')
+                + (isNw ? 'The order of their playlist and home row.' : isRecent ? 'Unsaved settings — the row is not changed. Emby sorts it on each title\'s own date, so the order can differ a little.' : 'Unsaved settings — nothing is tagged.')
                 + '</span><button type="button" class="stm-done">Close</button></div>';
             body.innerHTML = html;
             wireNwPicker();
@@ -2488,7 +2491,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             NextWatchSeedDays: readNwSeedDays(row), NextWatchUseTaste: readNwUseTaste(row),
             MediaInfoTargetEpisode: false, MediaInfoTargetSeason: false, MediaInfoTargetSeries: false,
             MediaInfoTargetType: '', MediaInfoSeasonMode: false,
-        }, readRandomPick(row), readTimedRuns(row), readTopListTab(row), readRotation(row), { ListFolder: folderOfRow(row) });
+        }, readRandomPick(row), readTimedRuns(row), readTopListTab(row), readRotation(row), recentTvFields(row, hseSettings), { ListFolder: folderOfRow(row) });
     }
 
     var _formAc = null;
@@ -3305,9 +3308,9 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
 
     // Pinned titles and Random pick (RandomPick.cs), on every source that tags titles from what it
-    // finds: not Rotating from existing (tags nothing) nor Your Next Watch (per user).
+    // finds: not Rotating from existing (tags nothing), Your Next Watch (per user) nor Recently Added TV.
     function randomPickApplies(type) {
-        return !!type && type !== 'RotatingExisting' && type !== 'NextWatch';
+        return !!type && type !== 'RotatingExisting' && type !== 'NextWatch' && type !== RECENT_TV;
     }
     // The shortest period is an hour (owner 2026-11-17); "15Minutes" from an earlier build reads as Hour.
     var RANDOM_PICK_EVERY = [['Hour', 'Hour'], ['Day', 'Day'], ['Week', 'Week']];
@@ -3641,6 +3644,107 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         };
     }
 
+    // ---- Recently Added TV source (RecentTv.cs) ----
+    var RECENT_TV = 'RecentTv';
+    var RECENT_TV_NAME = 'Recently Added TV';
+    var RECENT_TV_HINT = 'One home row with the latest episodes, seasons and shows in your library, newest first. Pick the users on the Home Screen tab; the row updates by itself every hour.';
+    // What the row must be to show its entries, newest first (RecentTv.RowSettings).
+    var RECENT_TV_ROW = { SectionType: 'items', ItemTypes: '["Series","Season","Episode"]', SortBy: 'DateCreated,SortName', SortOrder: 'Descending', _queryIsPlayed: '' };
+
+    function isRecentTvRow(row) {
+        return !!row && (row.querySelector('.selSourceType') || {}).value === RECENT_TV;
+    }
+
+    function recentTvSettingsHtml(t) {
+        var multiple = !!t.RecentMultiplePerShow;
+        return '<div style="display:flex; align-items:center; gap:10px; margin:0 0 10px 0;">' +
+                '<p class="hsc-eyebrow" style="margin:0;">What the row shows</p>' +
+                '<button type="button" is="emby-button" class="raised button-submit btnMiPreview hsc-btn-secondary hsc-btn-sm" style="margin-left:auto;" title="Preview Source"><span>Preview</span></button>' +
+            '</div>' +
+            '<div style="display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; margin-bottom:6px;">' +
+                '<div style="flex:0 0 150px;"><input is="emby-input" type="number" class="txtRecentCount" label="Number of titles" min="1" value="' + (t.SourceType === RECENT_TV && t.Limit > 0 ? t.Limit : 30) + '" /></div>' +
+                '<div style="flex:1 1 240px;"><label class="selectLabel">Entries per show</label><select is="emby-select" class="selRecentPerShow" style="width:100%;">' +
+                    '<option value="one"' + (multiple ? '' : ' selected') + '>One entry per show</option>' +
+                    '<option value="multiple"' + (multiple ? ' selected' : '') + '>Multiple entries per show</option></select></div>' +
+            '</div>' +
+            '<div class="fieldDescription recent-per-show-note" style="margin-bottom:8px;">' + recentPerShowNote(multiple) + '</div>' +
+            '<div class="fieldDescription">Episodes added within 24 hours are grouped: one episode is shown as the episode, several from the same season as the season, and several seasons as the show.</div>';
+    }
+
+    function recentPerShowNote(multiple) {
+        return multiple ? 'A show can appear several times, for example a season added on Monday and a new episode added on Friday.'
+            : 'Each show appears once, with its latest addition.';
+    }
+
+    // The settings of a Recently Added TV source, over what the card holds: it only makes its row (and
+    // the tag behind it), so everything else is off. The server does the same (RecentTv.Normalize).
+    function recentTvFields(row, hseSettings) {
+        if (!isRecentTvRow(row)) return {};
+        return {
+            Limit: Math.max(1, parseInt((row.querySelector('.txtRecentCount') || {}).value, 10) || 30),
+            RecentMultiplePerShow: (row.querySelector('.selRecentPerShow') || {}).value === 'multiple',
+            HomeSectionSettings: JSON.stringify(Object.assign({}, hseSettings, RECENT_TV_ROW)),
+            EnableTag: true, ExtraTags: [], OnlyCollection: false, EnableCollection: false, EnablePlaylist: false, EnableTopList: false,
+            EnableCollectionTag: false, EnablePlaylistTag: false, OverrideWhenActive: false, Blacklist: [], MediaInfoFilters: [],
+            TagTargetEpisode: false, TagTargetSeason: false, TagTargetSeries: false,
+            CollectionTargetEpisode: false, CollectionTargetSeason: false, CollectionTargetSeries: false,
+            RandomPick: false, PinnedItemIds: [], TimedRunHours: 0
+        };
+    }
+
+    // The type was picked on (or left on) a card: its row goes on, what it does not do goes off, and the
+    // Tag Name is put aside (its tab is hidden: the tag follows the source's name).
+    function onRecentTvPicked(row, on) {
+        var was = row.classList.contains('hsc-recent');
+        row.classList.toggle('hsc-recent', on);
+        if (on === was) return;
+        function set(sel, checked) {
+            var c = row.querySelector(sel);
+            if (c && c.checked !== checked) { c.checked = checked; c.dispatchEvent(new Event('change', { bubbles: true })); }
+        }
+        var tagInput = row.querySelector('.txtTagName'), label = row.querySelector('.txtEntryLabel'), hse = row.querySelector('.homescreen-tab');
+        if (on) {
+            set('.chkEnableTag', true);
+            if (!(row.querySelector('.chkEnableHomeSection') || {}).checked) { row.dataset.recentHome = '1'; set('.chkEnableHomeSection', true); }
+            // Posters, unless an image type was chosen: Auto draws episodes as wide stills between them.
+            if (hse) {
+                var img = hse.querySelector('.selHseImageType');
+                if (img) { if (!img.value) img.value = 'Primary'; }
+                else {
+                    var saved = {};
+                    try { saved = JSON.parse(decodeURIComponent(hse.dataset.hseSettings || '%7B%7D')) || {}; } catch (e) { }
+                    if (!saved.ImageType) { saved.ImageType = 'Primary'; hse.dataset.hseSettings = encodeURIComponent(JSON.stringify(saved)); }
+                }
+            }
+            ['.chkEnableCollection', '.chkEnablePlaylist', '.chkEnableTopList'].forEach(function (c) { set(c, false); });
+            if (label && !label.value.trim()) {
+                // Two sources with the same name and tag would be one source.
+                var taken = Array.from(document.querySelectorAll('#tagListContainer .txtEntryLabel, #tagListContainer .txtTagName')).map(function (i) { return i.value.trim().toLowerCase(); });
+                var name = RECENT_TV_NAME;
+                for (var n = 2; taken.indexOf(name.toLowerCase()) >= 0; n++) name = RECENT_TV_NAME + ' ' + n;
+                label.value = name;
+                label.dispatchEvent(new Event('input', { bubbles: true }));
+                row.dataset.recentName = name;
+            }
+            if (tagInput) { row.dataset.recentTag = tagInput.value; tagInput.value = ''; }
+            var open = row.querySelector('.tag-tab.active');
+            if (open && /^(tag|collection|playlist|advanced)$/.test(open.dataset.tab)) row.querySelector('.tag-tab[data-tab="general"]').click();
+        } else {
+            if (tagInput && !tagInput.value) tagInput.value = row.dataset.recentTag || '';
+            if (label && row.dataset.recentName && label.value === row.dataset.recentName) {
+                label.value = '';
+                label.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            // The row's hidden fields go back to a normal row's.
+            var types = hse && hse.querySelector('.selHseItemTypes');
+            if (types) types.value = 'Movie,Series';
+            if (hse) ['SortBy', 'SortOrder'].forEach(function (f) { var el = hse.querySelector('[data-field="' + f + '"]'); if (el) el.value = ''; });
+            if (row.dataset.recentHome === '1') set('.chkEnableHomeSection', false);
+            delete row.dataset.recentName;
+            delete row.dataset.recentHome;
+        }
+    }
+
     function getSourceBadgeHtml(st) {
         var map = {
             'External':          { icon: 'language',        title: 'External List' },
@@ -3649,6 +3753,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             'Manual':            { icon: 'format_list_numbered', title: 'Manual List' },
             'NextWatch':         { icon: 'recommend',       title: 'Your Next Watch' },
             'RotatingExisting':  { icon: 'autorenew',       title: 'Rotating from existing' },
+            'RecentTv':          { icon: 'live_tv',         title: RECENT_TV_NAME },
             'MediaInfo':         { icon: 'tune',            title: 'Smart Playlist' },
                 'AI':              { icon: 'auto_awesome',   title: 'AI created list' }
         };
@@ -3660,7 +3765,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     // Source type picker: a grid of tiles. The hidden .selSourceType select still holds the value
     // (everything else reads it and listens for its change event); a tile sets it and fires change.
     var SOURCE_TYPE_TILES = [
-        // Order is the owner's: row 1 External, Smart Playlist, Your Next Watch, AI; row 2 Rotating, Manual, Local Collection, Local Playlist.
+        // Order is the owner's: row 1 External, Smart Playlist, Your Next Watch, AI; row 2 Rotating, Manual, Local Collection, Local Playlist; Recently Added TV last.
         { v: 'External',         icon: 'language',             color: 'var(--hsc-info-text)', title: 'External List',          sub: 'Trakt, MDBList, TMDb or JSON' },
         { v: 'MediaInfo',        icon: 'tune',                 color: 'var(--hsc-cat-imported)', title: 'Smart Playlist',         sub: 'Filter your own library' },
         { v: 'NextWatch',        icon: 'recommend',            color: 'var(--hsc-primary-text)', title: 'Your Next Watch',        sub: 'Personal picks per user' },
@@ -3668,7 +3773,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         { v: 'RotatingExisting', icon: 'autorenew',            color: 'var(--hsc-cat-toplist)', title: 'Rotating from existing', sub: 'One row that rotates' },
         { v: 'Manual',           icon: 'format_list_numbered', color: 'var(--hsc-cat-movies)', title: 'Manual List',            sub: 'Pick titles by hand' },
         { v: 'LocalCollection',  icon: 'folder_special',       color: 'var(--hsc-cat-collection)', title: 'Local Collection',       sub: 'A collection in Emby' },
-        { v: 'LocalPlaylist',    icon: 'playlist_play',        color: 'var(--hsc-cat-playlist)', title: 'Local Playlist',         sub: 'A playlist in Emby' }
+        { v: 'LocalPlaylist',    icon: 'playlist_play',        color: 'var(--hsc-cat-playlist)', title: 'Local Playlist',         sub: 'A playlist in Emby' },
+        { v: 'RecentTv',         icon: 'live_tv',              color: 'var(--hsc-cat-shows)', title: RECENT_TV_NAME,           sub: 'One row with the latest' }
     ];
 
     // With a type chosen the picker is folded to that one tile + Change; a click on either opens all
@@ -3781,7 +3887,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         if (tagConfig.EnableHomeSection) {
             indicatorsHtml += `<span class="tag-indicator homescreen"><i class="md-icon" style="font-size:1.1em;">home</i> Home Section</span>`;
         }
-        if (tagConfig.EnableTag) {
+        if (tagConfig.EnableTag && sourceType !== RECENT_TV) {   // its tag only works behind the row
             indicatorsHtml += `<span class="tag-indicator tag"><i class="md-icon" style="font-size:1.1em;">label</i> Tag</span>`;
         }
         if (tagConfig.EnablePlaylist) {
@@ -3800,7 +3906,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var newClass = isNew ? "just-added" : "";
 
         var html = `
-        <div class="tag-row ${inactiveClass} ${newClass}${sourceType === 'RotatingExisting' ? ' hsc-rotating' : ''}" data-list-folder="${escapeHtml(tagConfig.ListFolder || '')}" data-index="${idx}" data-tag="${tagName.toLowerCase()}" data-last-modified="${lastMod}" data-nw-migrated="${tagConfig.NextWatchUsersMigrated ? '1' : '0'}" data-coll-imported="${tagConfig.CollectionImported ? '1' : '0'}" data-imported-st="${tagConfig.CollectionImported ? (tagConfig.SourceType || '') : ''}" data-poster-replaced="${tagConfig.CollectionPosterReplaced ? '1' : '0'}" data-bg-replaced="${tagConfig.CollectionBackgroundReplaced ? '1' : '0'}" data-thumb-replaced="${tagConfig.CollectionThumbReplaced ? '1' : '0'}" data-banner-replaced="${tagConfig.CollectionBannerReplaced ? '1' : '0'}" data-last-runs="${encodeURIComponent(JSON.stringify(tagConfig.LastRuns || []))}" data-group-key="${encodeURIComponent(groupIssueKey(tagConfig.Name, tagConfig.Tag))}" data-tl-saved="${topListOn && !isNew ? '1' : '0'}" data-tl-saved-tag="${escapeHtml((tagConfig.Tag || '').trim().toLowerCase())}" data-dirty="false">
+        <div class="tag-row ${inactiveClass} ${newClass}${sourceType === 'RotatingExisting' ? ' hsc-rotating' : sourceType === RECENT_TV ? ' hsc-recent' : ''}" data-list-folder="${escapeHtml(tagConfig.ListFolder || '')}" data-index="${idx}" data-tag="${tagName.toLowerCase()}" data-last-modified="${lastMod}" data-nw-migrated="${tagConfig.NextWatchUsersMigrated ? '1' : '0'}" data-coll-imported="${tagConfig.CollectionImported ? '1' : '0'}" data-imported-st="${tagConfig.CollectionImported ? (tagConfig.SourceType || '') : ''}" data-poster-replaced="${tagConfig.CollectionPosterReplaced ? '1' : '0'}" data-bg-replaced="${tagConfig.CollectionBackgroundReplaced ? '1' : '0'}" data-thumb-replaced="${tagConfig.CollectionThumbReplaced ? '1' : '0'}" data-banner-replaced="${tagConfig.CollectionBannerReplaced ? '1' : '0'}" data-last-runs="${encodeURIComponent(JSON.stringify(tagConfig.LastRuns || []))}" data-group-key="${encodeURIComponent(groupIssueKey(tagConfig.Name, tagConfig.Tag))}" data-tl-saved="${topListOn && !isNew ? '1' : '0'}" data-tl-saved-tag="${escapeHtml((tagConfig.Tag || '').trim().toLowerCase())}" data-dirty="false">
             <div class="tag-header">
                 <div style="display:flex; align-items:center; min-width:0;">
                     <div class="header-actions" style="margin-right:12px; display:flex; align-items:center;" onclick="event.stopPropagation()">
@@ -3853,6 +3959,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             <option value="LocalPlaylist" ${sourceType === 'LocalPlaylist' ? 'selected' : ''}>Local Playlist</option>
                             <option value="Manual" ${sourceType === 'Manual' ? 'selected' : ''}>Manual List (pick movies and shows)</option>
                             <option value="NextWatch" ${sourceType === 'NextWatch' ? 'selected' : ''}>Personal: Your Next Watch</option>
+                            <option value="RecentTv" ${sourceType === RECENT_TV ? 'selected' : ''}>Recently Added TV</option>
                             <option value="RotatingExisting" ${sourceType === 'RotatingExisting' ? 'selected' : ''}>Rotating from existing</option>
                         </select>
                         </div>
@@ -3865,6 +3972,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             if (st === 'AI')              return 'Use AI to create a list. Write your prompt and the AI will build a list based on it.';
                             if (st === 'NextWatch')       return NEXT_WATCH_HINT;
                             if (st === 'RotatingExisting') return ROTATING_HINT;
+                            if (st === RECENT_TV)         return RECENT_TV_HINT;
                             return '';
                         })(sourceType)}</p>
                     </div>
@@ -3904,6 +4012,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     </div>
 
                     <div class="source-rotating-container" style="display: ${sourceType === 'RotatingExisting' ? 'block' : 'none'};">${rotatingSettingsHtml(tagConfig)}</div>
+
+                    <div class="source-recent-container hsc-sub-panel" style="display: ${sourceType === RECENT_TV ? 'block' : 'none'};">${recentTvSettingsHtml(tagConfig)}</div>
 
                     <div class="source-ai-container hsc-sub-panel" style="display: ${sourceType === 'AI' ? 'block' : 'none'};">
                         <div class="hsc-eyebrow" style="margin-bottom:10px;">AI list</div>
@@ -4148,7 +4258,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                             }).join('')}
                         </div>
                     </div>
-                    <div class="checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check" style="margin-top:16px; ${intervals.length === 0 ? 'opacity:0.4;' : ''}">
+                    <div class="hsc-prio-field checkboxContainer checkboxContainer-withDescription hsc-adv" data-adv="check" style="margin-top:16px; ${intervals.length === 0 ? 'opacity:0.4;' : ''}">
                         <label>
                             <input is="emby-checkbox" type="checkbox" class="chkOverrideWhenActive" ${overrideChecked} ${intervals.length === 0 ? 'disabled' : ''} />
                             <span>Priority override when active${ADV_BADGE}</span>
@@ -4908,7 +5018,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
             if (hasHomeSection) {
                 html += `<span class="tag-indicator homescreen"><i class="md-icon" style="font-size:1.1em;">home</i> Home Section</span>`;
             }
-            if (hasTag) {
+            if (hasTag && !isRecentTvRow(row)) {
                 html += `<span class="tag-indicator tag"><i class="md-icon" style="font-size:1.1em;">label</i> Tag</span>`;
             }
             if (hasPlaylist) {
@@ -5021,6 +5131,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 row.querySelector('.source-ai-container').style.display = type === 'AI' ? 'block' : 'none';
                 row.querySelector('.source-manual-container').style.display = type === 'Manual' ? 'block' : 'none';
                 row.querySelector('.source-rotating-container').style.display = type === 'RotatingExisting' ? 'block' : 'none';
+                row.querySelector('.source-recent-container').style.display = type === RECENT_TV ? 'block' : 'none';
+                onRecentTvPicked(row, type === RECENT_TV);
                 var _wasRotating = row.classList.contains('hsc-rotating');
                 row.classList.toggle('hsc-rotating', type === 'RotatingExisting');
                 if (type === 'RotatingExisting') {
@@ -5051,7 +5163,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         'MediaInfo':        'Filter your own library to select which movies or shows to tag or create a collection of. This is also known as a Smart Playlist.',
                         'AI':               'Use AI to create a list. Write your prompt and the AI will build a list based on it.',
                         'NextWatch':        NEXT_WATCH_HINT,
-                        'RotatingExisting': ROTATING_HINT
+                        'RotatingExisting': ROTATING_HINT,
+                        'RecentTv':         RECENT_TV_HINT
                     };
                     _hint.textContent = _hints[type] || '';
                 }
@@ -5116,6 +5229,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 updateBadges(row);
             }
             
+            if (e.target.classList.contains('selRecentPerShow'))
+                row.querySelector('.recent-per-show-note').textContent = recentPerShowNote(e.target.value === 'multiple');
             if (e.target.classList.contains('selMiProperty')) {
                 var miRule = e.target.closest('.mi-rule');
                 miRule.querySelector('.mi-value-wrapper').innerHTML = getMiValueHtml(e.target.value, '', '');
@@ -7537,7 +7652,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
     }
 
     // Your Next Watch: the row is each user's own playlist (Movies & Shows, best match first), so
-    // Section Type, Media Type, Sort By, Sort Order and Playstate are set and hidden.
+    // Section Type, Media Type, Sort By, Sort Order and Playstate are set and hidden. The same goes
+    // for Recently Added TV (its tag, newest first).
     function applyNextWatchHomeSection(tab) {
         var row = tab.closest('.tag-row');
         var stSel = tab.querySelector('.selHseSectionType');
@@ -7551,6 +7667,16 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 var el = tab.querySelector('[data-field="' + f + '"]');
                 if (el) el.value = '';
             });
+        }
+        if (isRecentTvRow(row)) {
+            if (stSel && Array.from(stSel.options).some(function (o) { return o.value === 'items'; })) stSel.value = 'items';
+            var types = tab.querySelector('.selHseItemTypes');
+            if (types) types.value = JSON.parse(RECENT_TV_ROW.ItemTypes).join(',');
+            ['SortBy', 'SortOrder', '_queryIsPlayed'].forEach(function (f) {
+                var el = tab.querySelector('[data-field="' + f + '"]');
+                if (el) el.value = RECENT_TV_ROW[f];
+            });
+            return true;
         }
         return isNw;
     }
@@ -8001,7 +8127,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 NextWatchUsersMigrated: row.dataset.nwMigrated === '1',
                 NextWatchSeedDays: readNwSeedDays(row), NextWatchUseTaste: readNwUseTaste(row)
             };
-            Object.assign(baseTag, readRandomPick(row), readTimedRuns(row), readTopListTab(row), readRotation(row), { ListFolder: folderOfRow(row) });
+            Object.assign(baseTag, readRandomPick(row), readTimedRuns(row), readTopListTab(row), readRotation(row), recentTvFields(row, hseSettings), { ListFolder: folderOfRow(row) });
 
             if (st === 'External') {
                 var pushedExternal = false;
@@ -8043,6 +8169,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                         : (parseInt(((row.querySelector('.txtAiWatchedCount') || {}).value || '20'), 10) || 20),
                     AiRefreshIntervalDays: parseInt(((row.querySelector('.txtAiRefreshInterval') || {}).value || '0'), 10) || 0
                 }));
+            } else if (st === RECENT_TV) {
+                flatTags.push(Object.assign({}, baseTag, { Url: "", LocalSourceId: "" }));
             } else if (st === 'NextWatch') {
                 var nwLimitVal = parseInt((row.querySelector('.txtMediaInfoLimit') || {}).value, 10) || 50;
                 flatTags.push(Object.assign({}, baseTag, { Url: "", Limit: nwLimitVal, LocalSourceId: "" }));
@@ -8502,19 +8630,20 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
         var fSrcManual  = view.querySelector('#chkFilterSrcManual')?.checked;
         var fSrcRot     = view.querySelector('#chkFilterSrcRotating')?.checked;
         var fSrcNw      = view.querySelector('#chkFilterSrcNextWatch')?.checked;
+        var fSrcRecent  = view.querySelector('#chkFilterSrcRecentTv')?.checked;
         var fActive    = view.querySelector('#chkFilterActive')?.checked;
         var fInactive   = view.querySelector('#chkFilterInactive')?.checked;
         var fIssues     = view.querySelector('#chkFilterIssues')?.checked;
 
         var anyFeature  = fTag || fColl || fSched || fHome || fTopList;
-        var anySrc      = fSrcExt || fSrcMI || fSrcColl || fSrcPlay || fSrcAI || fSrcManual || fSrcRot || fSrcNw;
+        var anySrc      = fSrcExt || fSrcMI || fSrcColl || fSrcPlay || fSrcAI || fSrcManual || fSrcRot || fSrcNw || fSrcRecent;
         var anyStatus   = fActive || fInactive;
 
         // Update button appearance
         var btn = view.querySelector('#btnFilterDropdown');
         var lbl = view.querySelector('#filterDropdownLabel');
         if (btn && lbl) {
-            var activeCount = [fTag, fColl, fSched, fHome, fTopList, fSrcExt, fSrcMI, fSrcColl, fSrcPlay, fSrcAI, fSrcManual, fSrcRot, fSrcNw, fActive, fInactive, fIssues].filter(Boolean).length;
+            var activeCount = [fTag, fColl, fSched, fHome, fTopList, fSrcExt, fSrcMI, fSrcColl, fSrcPlay, fSrcAI, fSrcManual, fSrcRot, fSrcNw, fSrcRecent, fActive, fInactive, fIssues].filter(Boolean).length;
             lbl.textContent = activeCount > 0 ? 'Filter (' + activeCount + ')' : 'Filter';
             btn.classList.toggle('active', activeCount > 0);
         }
@@ -8524,7 +8653,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
             var matchesFeature = true;
             if (anyFeature) {
-                var hasTag   = row.querySelector('.chkEnableTag')?.checked;
+                var hasTag   = row.querySelector('.chkEnableTag')?.checked && !isRecentTvRow(row);   // as its chips
                 var hasColl  = row.querySelector('.chkEnableCollection')?.checked;
                 var hasSched = row.querySelectorAll('.date-row').length > 0;
                 var hasHome  = row.querySelector('.chkEnableHomeSection')?.checked;
@@ -8540,7 +8669,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 matchesSrc = (fSrcExt && src === 'External') || (fSrcMI && src === 'MediaInfo') ||
                              (fSrcColl && src === 'LocalCollection') || (fSrcPlay && src === 'LocalPlaylist') ||
                              (fSrcAI && src === 'AI') || (fSrcManual && src === 'Manual') ||
-                             (fSrcRot && src === 'RotatingExisting') || (fSrcNw && src === 'NextWatch');
+                             (fSrcRot && src === 'RotatingExisting') || (fSrcNw && src === 'NextWatch') || (fSrcRecent && src === RECENT_TV);
             }
 
             var matchesStatus = true;
@@ -8741,6 +8870,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     TopListLibraryIds: t.TopListLibraryIds || [],
                     RandomPick: !!t.RandomPick, RandomPickEvery: randomPickEvery(t.RandomPickEvery),
                     TimedRunHours: timedRunHours(t.TimedRunHours),
+                    RecentMultiplePerShow: !!t.RecentMultiplePerShow,
                     PinnedItemIds: t.PinnedItemIds || [],
                     LastRuns: [],
                 };
@@ -10165,7 +10295,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
     // Asks the server for rows this card would take over and shows the notice (once per card).
     function rtoCheck(view, row) {
-        if (!view || !row || row.dataset.rtoDone === '1' || row.dataset.rtoDismissed === '1' || isRotatingRow(row)) return;
+        if (!view || !row || row.dataset.rtoDone === '1' || row.dataset.rtoDismissed === '1' || isRotatingRow(row) || isRecentTvRow(row)) return;
         var type = (row.querySelector('.selSourceType') || {}).value || '';
         if (type === 'NextWatch' || (row.querySelector('.chkEnableTopList') || {}).checked) return;
         var tab = row.querySelector('.homescreen-tab');
@@ -16382,6 +16512,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcCollection" /><span>Local Collection</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcPlaylist" /><span>Local Playlist</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcManual" /><span>Manual List</span></label>
+                                <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcRecentTv" /><span>Recently Added TV</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcRotating" /><span>Rotating from existing</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcMediaInfo" /><span>Smart Playlist</span></label>
                                 <label class="filter-chk-row"><input type="checkbox" id="chkFilterSrcNextWatch" /><span>Your Next Watch</span></label>
@@ -16423,7 +16554,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
 
                     ['#chkFilterTag','#chkFilterCollection','#chkFilterSchedule','#chkFilterHomeScreen','#chkFilterTopList',
                      '#chkFilterSrcExternal','#chkFilterSrcMediaInfo','#chkFilterSrcCollection','#chkFilterSrcPlaylist',
-                     '#chkFilterSrcAI','#chkFilterSrcManual','#chkFilterSrcRotating','#chkFilterSrcNextWatch',
+                     '#chkFilterSrcAI','#chkFilterSrcManual','#chkFilterSrcRotating','#chkFilterSrcNextWatch','#chkFilterSrcRecentTv',
                      '#chkFilterActive','#chkFilterInactive','#chkFilterIssues'
                     ].forEach(id => view.querySelector(id).addEventListener('change', () => applyFilters(view)));
 
@@ -17315,7 +17446,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 }
                 ['#chkFilterTag','#chkFilterCollection','#chkFilterSchedule','#chkFilterHomeScreen','#chkFilterTopList',
                  '#chkFilterSrcExternal','#chkFilterSrcMediaInfo','#chkFilterSrcCollection','#chkFilterSrcPlaylist',
-                 '#chkFilterSrcAI','#chkFilterSrcManual','#chkFilterSrcRotating','#chkFilterSrcNextWatch',
+                 '#chkFilterSrcAI','#chkFilterSrcManual','#chkFilterSrcRotating','#chkFilterSrcNextWatch','#chkFilterSrcRecentTv',
                  '#chkFilterActive','#chkFilterInactive','#chkFilterIssues'
                 ].forEach(id => { var el = view.querySelector(id); if (el) el.checked = false; });
                 var lbl = view.querySelector('#filterDropdownLabel'); if (lbl) lbl.textContent = 'Filter';

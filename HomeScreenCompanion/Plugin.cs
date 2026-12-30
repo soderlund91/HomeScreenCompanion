@@ -32,6 +32,7 @@ namespace HomeScreenCompanion
 
         public override void UpdateConfiguration(BasePluginConfiguration configuration)
         {
+            RecentTv.Normalize(configuration as PluginConfiguration, SourceTopLists.Json);
             // Sources with Top-List on: their TopLists entries follow the source (first, so the
             // steps below see the lists as saved).
             SourceTopLists.Derive(Configuration, configuration as PluginConfiguration);

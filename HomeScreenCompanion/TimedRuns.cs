@@ -25,7 +25,8 @@ namespace HomeScreenCompanion
     ///
     /// Sources: External, Smart Playlist, Local Collection and Local Playlist. Not Manual (nothing
     /// changes by itself), not Rotating from existing (its own rotation), not Your Next Watch, not
-    /// AI (it keeps its own "Refresh every N days").
+    /// AI (it keeps its own "Refresh every N days"). Recently Added TV (RecentTv) has no setting for it:
+    /// it is always looked at every hour, and run only when its row would change.
     /// </summary>
     internal static class TimedRuns
     {
@@ -34,11 +35,11 @@ namespace HomeScreenCompanion
         internal static bool Applies(TagConfig t)
         {
             var s = t.SourceType ?? "";
-            return s.Length == 0 || s == "External" || s == "MediaInfo" || s == "LocalCollection" || s == "LocalPlaylist";
+            return s.Length == 0 || s == "External" || s == "MediaInfo" || s == "LocalCollection" || s == "LocalPlaylist" || RecentTv.Is(t);
         }
 
         /// <summary>The source's interval in hours, 0 when it has none (or one this build does not know).</summary>
-        internal static int Hours(TagConfig t) => Applies(t) && Choices.Contains(t.TimedRunHours) ? t.TimedRunHours : 0;
+        internal static int Hours(TagConfig t) => RecentTv.Is(t) ? 1 : Applies(t) && Choices.Contains(t.TimedRunHours) ? t.TimedRunHours : 0;
 
         internal static bool On(TagConfig t) => Hours(t) > 0;
 
