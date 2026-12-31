@@ -44,13 +44,22 @@ namespace HomeScreenCompanion
         }
 
         /// <summary>
-        /// The row's entries, newest first. Reads the newest episodes and more of them only while the
-        /// row cannot be settled yet (top-list copies, which are left out, can be the newest ones).
+        /// The row's entries, newest first. The newest episodes tell which shows can be in the row; of
+        /// those every episode is read, since an episode counts as added when its first file came: a 4K
+        /// file added days after the 1080p one is not a new episode (LAN 2026-12-31: the same episode twice
+        /// in the row, or the whole season for one new episode). Reads more only while the row is not settled.
         /// </summary>
         internal static List<BaseItem> Pick(TagConfig t, ILibraryManager lm, IJsonSerializer json)
         {
             int max = Max(t);
             var libraries = TopListLibraries.Except(ExcludedLibraries(t, json), lm);
+            // Top-list copies are left out: they are new files, but nothing new in the library.
+            bool Counts(Episode e) => e.SeriesId != 0 && e.LocationType == LocationType.FileSystem && TopListCollectionMirror.IsOriginal(e) && libraries.Contains(e);
+            var entries = new List<Entry>();
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ILookup<string, long>? folders = null;
+            // Settled: nothing added at this time or earlier can be in the row any more.
+            bool Settled(DateTimeOffset next) => entries.Count >= max && entries[max - 1].Added > next;
             foreach (var count in new[] { 1000, 10000, 0 })
             {
                 var query = new InternalItemsQuery
@@ -62,43 +71,56 @@ namespace HomeScreenCompanion
                 };
                 if (count > 0) query.Limit = count;
                 var read = lm.GetItemList(query);
-                bool all = count == 0 || read.Length < count;
-                var entries = Entries(read.OfType<Episode>()
-                    .Where(e => e.LocationType == LocationType.FileSystem && TopListCollectionMirror.IsOriginal(e) && libraries.Contains(e)), t.RecentMultiplePerShow, lm);
-                // Settled: no episode still unread can belong to one of the row's groups.
-                if (all || (entries.Count >= max && entries[max - 1].Added - GroupWindow > read[read.Length - 1].DateCreated))
-                    return entries.Take(max).Select(e => e.Item).ToList();
+                // Newest file first: no entry of a show is newer than that.
+                var shows = read.OfType<Episode>().Where(Counts).GroupBy(ShowKey, StringComparer.OrdinalIgnoreCase)
+                    .Where(g => !done.Contains(g.Key)).Select(g => (g.Key, Newest: g.Max(e => e.DateCreated), Ids: g.Select(e => e.SeriesId).Distinct().ToList()))
+                    .OrderByDescending(g => g.Newest).ToList();
+                for (int i = 0; i < shows.Count && !Settled(shows[i].Newest); i += max)
+                {
+                    var batch = shows.Skip(i).Take(max).ToList();
+                    // A show kept in several folders that Emby shows as one has a series per folder.
+                    folders ??= lm.GetItemList(new InternalItemsQuery { IncludeItemTypes = new[] { "Series" }, Recursive = true })
+                        .Where(x => !string.IsNullOrEmpty(x.PresentationUniqueKey)).ToLookup(x => x.PresentationUniqueKey, x => x.InternalId, StringComparer.OrdinalIgnoreCase);
+                    var episodes = lm.GetItemList(new InternalItemsQuery
+                    {
+                        IncludeItemTypes = new[] { "Episode" },
+                        SeriesIds = batch.SelectMany(g => g.Ids.Concat(folders[g.Key])).Distinct().ToArray(),
+                        Recursive = true,
+                        IsVirtualItem = false
+                    });
+                    foreach (var show in episodes.OfType<Episode>().Where(Counts).GroupBy(ShowKey, StringComparer.OrdinalIgnoreCase))
+                        if (done.Add(show.Key)) entries.AddRange(EntriesOf(show, t.RecentMultiplePerShow, max, lm));
+                    entries = entries.OrderByDescending(e => e.Added).ThenBy(e => e.Item.InternalId).ToList();
+                }
+                if (count == 0 || read.Length < count || Settled(read[read.Length - 1].DateCreated)) break;
             }
-            return new List<BaseItem>();
+            return entries.Take(max).Select(e => e.Item).ToList();
         }
 
-        private static List<Entry> Entries(IEnumerable<Episode> episodes, bool multiple, ILibraryManager lm)
+        private static string ShowKey(Episode e) => string.IsNullOrEmpty(e.SeriesPresentationUniqueKey) ? e.SeriesId.ToString() : e.SeriesPresentationUniqueKey;
+
+        // One show's entries, newest first: at most max, more can never be in the row.
+        private static List<Entry> EntriesOf(IEnumerable<Episode> episodes, bool multiple, int max, ILibraryManager lm)
         {
             var result = new List<Entry>();
-            // A show kept in several folders or libraries that Emby shows as one is one show here too.
-            foreach (var show in episodes.Where(e => e.SeriesId != 0)
-                .GroupBy(e => string.IsNullOrEmpty(e.SeriesPresentationUniqueKey) ? e.SeriesId.ToString() : e.SeriesPresentationUniqueKey, StringComparer.OrdinalIgnoreCase))
+            var list = episodes.GroupBy(EpisodeKey).Select(files => files.OrderBy(e => e.DateCreated).ThenBy(e => e.InternalId).First())
+                .OrderByDescending(e => e.DateCreated).ThenBy(e => e.InternalId).ToList();
+            var used = new HashSet<long>();
+            for (int i = 0; i < list.Count && result.Count < (multiple ? max : 1);)
             {
-                var list = show.OrderByDescending(e => e.DateCreated).ToList();
-                var used = new HashSet<long>();
-                for (int i = 0; i < list.Count;)
-                {
-                    var newest = list[i];
-                    var group = list.Skip(i).TakeWhile(e => newest.DateCreated - e.DateCreated <= GroupWindow).ToList();
-                    i += group.Count;
-                    var item = ItemFor(newest, group, lm);
-                    // The same season or show again, from an earlier day: it can only be in the row once.
-                    if (item != null && used.Add(item.InternalId)) result.Add(new Entry { Item = item, Added = newest.DateCreated });
-                    if (!multiple && used.Count > 0) break;
-                }
+                var newest = list[i];
+                var group = list.Skip(i).TakeWhile(e => newest.DateCreated - e.DateCreated <= GroupWindow).ToList();
+                i += group.Count;
+                var item = ItemFor(newest, group, lm);
+                // The same season or show again, from an earlier day: it can only be in the row once.
+                if (item != null && used.Add(item.InternalId)) result.Add(new Entry { Item = item, Added = newest.DateCreated });
             }
-            return result.OrderByDescending(e => e.Added).ThenBy(e => e.Item.InternalId).ToList();
+            return result;
         }
 
         private static BaseItem? ItemFor(Episode newest, List<Episode> group, ILibraryManager lm)
         {
-            // Two files of the same episode (1080p and 4K) are one episode.
-            if (group.Select(EpisodeKey).Distinct().Count() == 1) return newest;
+            if (group.Count == 1) return newest;
             if (group.Select(SeasonKey).Distinct().Count() == 1)
             {
                 var season = newest.AlbumId != 0 ? lm.GetItemById(newest.AlbumId) as Season : null;

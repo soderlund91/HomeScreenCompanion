@@ -123,7 +123,7 @@ namespace HomeScreenCompanion
     ///
     /// Recently Added TV sources are also looked at when episodes were added to the library (owner
     /// 2026-12-31): once no more have come for two minutes, and at least every ten minutes while they
-    /// keep coming. Emby waits for every handler of its event, so the event only sets the timer. Not in
+    /// keep coming, and once after the server started. Emby waits for every handler of its event, so the event only sets the timer. Not in
     /// a dry run: the hourly check then logs what would change, once an hour.
     /// </summary>
     public class TimedRunsEntryPoint : IServerEntryPoint
@@ -139,7 +139,7 @@ namespace HomeScreenCompanion
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
         private Timer? _timer, _addedTimer;
         private DateTime? _addedSince;   // UTC: the first episode added since the last look
-        private bool _checking, _hourDue, _addedDue;
+        private bool _checking, _hourDue, _addedDue, _started;
 
         // Periods a dry run has simulated (key → period start), so a dry run logs each one once.
         private readonly Dictionary<string, DateTime> _simulated = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
@@ -216,7 +216,12 @@ namespace HomeScreenCompanion
             lock (_lock)
             {
                 if (added) { _addedDue = true; _addedSince = null; }
-                else _hourDue = true;
+                else
+                {
+                    _hourDue = true;
+                    // The first check after the server started: episodes added just before it stopped, or while it started.
+                    if (!_started) _started = _addedDue = true;
+                }
                 // Still working through an earlier check (long runs): it looks again when it is done.
                 if (_checking) return;
                 _checking = true;
