@@ -680,6 +680,11 @@
         .stm-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .stm-row.missing .stm-title { opacity: 0.75; }
         .stm-meta { font-size: 0.8em; color: var(--plugin-popup-muted, #aaa); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .stm-episodes { font-size: 0.8em; color: var(--plugin-popup-muted, #aaa); margin-top: 2px; }
+        .stm-episodes summary { cursor: pointer; width: fit-content; }
+        .stm-episodes summary:hover { color: var(--hsc-activity-text); }
+        .stm-episodes div { padding: 2px 0 0 14px; }
+        .stm-episodes span { white-space: nowrap; opacity: 0.8; }
         .stm-meta a { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; }
         .stm-meta a:hover { color: var(--hsc-activity-text); }
         .stm-status { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -2915,11 +2920,12 @@
                     <i class="md-icon help-feat-icon">live_tv</i>
                     <div><strong>Recently Added TV</strong> — makes one home row with the latest TV additions. Pick the type, tick the users on the <em>Home Screen</em> tab and save. It only makes that row, so the Tag, Collection, Playlist and Blacklist tabs are hidden (a tag with the source's name works behind the row).
                         <ul style="margin:4px 0 0;padding-left:18px;line-height:1.7;">
-                            <li><strong>Grouping</strong> — episodes of a show added within 24 hours of each other are one entry: one episode is shown as the episode, several from the same season as the season, and several seasons as the show. Another file of an episode you already had, such as a 4K version, is not a new episode.</li>
+                            <li><strong>Grouping</strong> — episodes of a show added within 20 hours of each other are one entry: one episode is shown as the episode, several from the same season as the season, and several seasons as the show. Another file of an episode you already had, such as a 4K version, is not a new episode.</li>
                             <li><strong>Number of titles</strong> — how many entries the row holds (30 by default). They are the newest ones, however long ago they were added.</li>
                             <li><strong>Entries per show</strong> — <em>One entry per show</em> shows each show once, with its latest addition. With <em>Multiple entries per show</em> a show can appear several times, for example a season added on Monday and a new episode added on Friday. The same season or show is never in the row twice.</li>
                             <li><strong>Updates</strong> — by itself a few minutes after Emby has added new episodes. It is also checked every hour and on every full sync. What users have watched makes no difference.</li>
-                            <li><strong>Order</strong> — Emby sorts the row on the date each entry was added. A season you already had keeps its own date, so when it gets several new episodes at once it can stand a little further back.</li>
+                            <li><strong>Order</strong> — newest first. Emby sorts the row on each title's <em>Date added</em>, and a season or show you already had keeps the date it first came. So while it is in the row it gets the date of its newest episode, and its own date back when it leaves the row. Meanwhile it also stands higher where Emby sorts shows on <em>Date added</em>. The <em>Date Added</em> rules in HSC always use its own date. Before you uninstall the plugin, switch the source off and run a sync, so every title gets its own date back.</li>
+                            <li><strong>Preview</strong> — shows when each entry was added. Click the number of episodes under a season or show to see which ones are behind it.</li>
                         </ul></div>
                 </div>
                 <div id="help-more-randompick" class="help-feature-row">

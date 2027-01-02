@@ -1519,6 +1519,19 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                 }).join('') + '</select></div>';
         }
 
+        // Recently Added TV: when, and the episodes behind a season or show.
+        function whenAdded(iso) {
+            return new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        }
+
+        function recentEpisodesHtml(it) {
+            var eps = it.Episodes || [];
+            if (eps.length < 2) return '';
+            return '<details class="stm-episodes"><summary>' + eps.length + ' episodes</summary>' + eps.map(function (e) {
+                return '<div>' + escapeHtml(e.Name) + ' <span>' + escapeHtml(whenAdded(e.Added)) + '</span></div>';
+            }).join('') + '</details>';
+        }
+
         function render(res, nwUserId) {
             var items = res.Items || [];
             var total = res.Total || items.length;
@@ -1547,6 +1560,7 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     ? '<div class="stm-poster" style="background-image:url(&quot;' + escapeHtml(window.ApiClient.getUrl('Items/' + it.Id + '/Images/Primary', { maxHeight: 100, tag: it.ImageTag })) + '&quot;)"></div>'
                     : '<div class="stm-poster"><i class="md-icon">movie</i></div>';
                 var meta = [it.Year, it.Type === 'Series' ? 'Series' : it.Type].filter(Boolean);
+                if (it.Added) meta.push('added ' + whenAdded(it.Added));
                 if (it.Viewers != null) meta.push(it.Viewers + ' viewer' + (it.Viewers === 1 ? '' : 's'));
                 html += '<div class="stm-row found" style="animation-delay:' + Math.min(idx * 15, 400) + 'ms">'
                     + '<div class="stm-rank">' + (idx + 1) + '</div>' + poster
@@ -1554,13 +1568,14 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     + '<div class="stm-title" title="' + escapeHtml(it.Name) + '">' + escapeHtml(it.Name || '(untitled)') + '</div>'
                     + '<div class="stm-meta">' + escapeHtml(meta.join(' · ')) + '</div>'
                     + (it.Reason ? '<div class="stm-meta" style="white-space:normal;">' + escapeHtml(it.Reason) + '</div>' : '')
+                    + recentEpisodesHtml(it)
                     + '</div>'
                     + '<div class="stm-status in" title="In library"><i class="md-icon">check</i></div>'
                     + '</div>';
             });
             html += '</div><div class="stm-footer"><span>'
                 + (total > items.length ? 'Showing the first ' + items.length + ' of ' + total.toLocaleString() + '. ' : '')
-                + (isNw ? 'The order of their playlist and home row.' : isRecent ? 'Unsaved settings — the row is not changed. Emby sorts it on each title\'s own date, so the order can differ a little.' : 'Unsaved settings — nothing is tagged.')
+                + (isNw ? 'The order of their playlist and home row.' : isRecent ? 'Unsaved settings — the row is not changed.' : 'Unsaved settings — nothing is tagged.')
                 + '</span><button type="button" class="stm-done">Close</button></div>';
             body.innerHTML = html;
             wireNwPicker();
@@ -3668,7 +3683,8 @@ define(['emby-input', 'emby-button', 'emby-select', 'emby-checkbox'], function (
                     '<option value="multiple"' + (multiple ? ' selected' : '') + '>Multiple entries per show</option></select></div>' +
             '</div>' +
             '<div class="fieldDescription recent-per-show-note" style="margin-bottom:8px;">' + recentPerShowNote(multiple) + '</div>' +
-            '<div class="fieldDescription">Episodes added within 24 hours are grouped: one episode is shown as the episode, several from the same season as the season, and several seasons as the show.</div>';
+            '<div class="fieldDescription">Episodes added within 20 hours are grouped: one episode is shown as the episode, several from the same season as the season, and several seasons as the show.</div>' +
+            '<div class="fieldDescription">Emby sorts the row on <em>Date added</em>. To keep the newest first, a season or show in the row gets the date of its newest episode, and its own date back when it leaves the row.</div>';
     }
 
     function recentPerShowNote(multiple) {

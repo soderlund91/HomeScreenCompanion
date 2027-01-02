@@ -304,6 +304,7 @@ namespace HomeScreenCompanion
             if (gs.EnableTag && !gs.BoxSetHse) parts.Add($"tag +{gs.TagsAdded} −{gs.TagsRemoved}");
             if (gs.EnableCollection && (gs.CollectionItemsAdded > 0 || gs.CollectionItemsRemoved > 0))
                 parts.Add($"collection +{gs.CollectionItemsAdded} −{gs.CollectionItemsRemoved}");
+            if (gs.DatesChanged > 0) parts.Add($"Date added on {RunLog.Plural(gs.DatesChanged, "title")}");
             if (parts.Count == 0) parts.Add(dry ? "nothing would change" : "no changes");
             return string.Join(", ", parts);
         }

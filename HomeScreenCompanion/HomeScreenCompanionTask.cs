@@ -101,6 +101,7 @@ namespace HomeScreenCompanion
             public int ListCount;
             public int MatchCount;
             public string? RecentEntries;   // Recently Added TV: "1 show, 19 seasons, 10 episodes"
+            public int DatesChanged;        // Recently Added TV: seasons and shows whose Date added was set or put back (RecentTvDates)
             public string? LimitShort;   // "9 of 10": the run put fewer titles in than Limit
             public bool EnableTag;
             public List<string> Tags = new List<string>();   // TagName and the source's extra tags
@@ -1544,6 +1545,8 @@ namespace HomeScreenCompanion
                     : dryRun
                         ? $"    Would add {tagsAdded} and remove {tagsRemoved} tags on {RunLog.Plural(itemsChanged, "item")}"
                         : $"    +{tagsAdded} added, -{tagsRemoved} removed on {RunLog.Plural(itemsChanged, "item")}  ·  {RunLog.Elapsed(phaseTimer.Elapsed)}");
+                // After the tags: those were saved on the items as they were read when the run started.
+                RecentTvDates.Sync(config, _libraryManager, _jsonSerializer, _log, dryRun, cancellationToken);
                 if (!dryRun)
                     foreach (var kvp in tagArtSources)
                         ApplyTagArt(kvp.Key, kvp.Value, tagArtTitles[kvp.Key].GroupBy(i => i.Id).Select(g => g.First()).ToList());
@@ -2016,7 +2019,7 @@ namespace HomeScreenCompanion
                 if (current == null || !current.Active || !TimedRuns.On(current) || !IsScheduleActive(current.ActiveIntervals, started))
                     return (false, null, false);
                 // Looked at every hour and after new episodes: nothing is run or written while the row stays the same.
-                if (RecentTv.Is(current) && RecentTv.UpToDate(current, _libraryManager, _jsonSerializer)) return (false, null, false);
+                if (RecentTv.Is(current) && RecentTv.UpToDate(saved!, current, _libraryManager, _jsonSerializer, started)) return (false, null, false);
                 bool dry = Plugin.Instance?.Configuration?.DryRunMode ?? true;
                 IsRunning = true;
                 _timedRun = true;
@@ -2772,7 +2775,9 @@ namespace HomeScreenCompanion
                 }
                 else if (RecentTv.Is(tagConfig))
                 {
-                    matchedLocalItems = RecentTv.Pick(tagConfig, _libraryManager, _jsonSerializer);
+                    var _recent = RecentTv.Entries(tagConfig, _libraryManager, _jsonSerializer);
+                    matchedLocalItems = _recent.Select(e => e.Item).ToList();
+                    if (_preview != null) foreach (var e in _recent) _preview.Recent[e.Item.InternalId] = e;
                     _listCount = matchedLocalItems.Count;
                     gs.RecentEntries = RecentTv.Describe(matchedLocalItems);
                 }
@@ -3413,6 +3418,7 @@ namespace HomeScreenCompanion
                         .Where(t => !orphanTags.Contains(t, StringComparer.OrdinalIgnoreCase)).ToList());
                 }
             }
+            if (RecentTv.Is(tagConfig)) gs.DatesChanged = RecentTvDates.Sync(config, _libraryManager, _jsonSerializer, _log, dryRun, cancellationToken);
 
             WriteTagDiffDebug(_dbgTagAdded, _dbgTagRemoved);
             if (_tagShared && gs.EnableTag && !gs.BoxSetHse)
@@ -3737,6 +3743,7 @@ namespace HomeScreenCompanion
             if (anyRemovable)
                 _log.Info(tagsRemoved == 0 ? "    No tag changes needed"
                     : dryRun ? $"    Would remove {tagsRemoved} tags" : $"    -{tagsRemoved} removed ({why})");
+            if (RecentTv.Is(tagConfig)) gs.DatesChanged = RecentTvDates.Sync(config, _libraryManager, _jsonSerializer, _log, dryRun, cancellationToken);
             // A collection that carried the tag itself (home row of collections) loses it too.
             tagsRemoved += CleanupBoxSetTags(config, dryRun, cancellationToken);
             gs.TagsRemoved = tagsRemoved;
@@ -7969,7 +7976,7 @@ namespace HomeScreenCompanion
                 // A calendar date (Date mode) is a day in server time, like the date rules in Schedule.
                 // Date modified comes from the same cached "days ago" as the Days-ago rule.
                 DateTime? itemUtc = parts[0] == "DateAdded"
-                    ? item.DateCreated.UtcDateTime
+                    ? RecentTvDates.OwnDate(item).UtcDateTime
                     : (cachedDateModifiedDays ?? TryGetDateModified(item)) is double modifiedDays
                         ? DateTime.UtcNow.AddDays(-modifiedDays) : (DateTime?)null;
                 if (!itemUtc.HasValue) return false;
@@ -7989,7 +7996,7 @@ namespace HomeScreenCompanion
                     "Year"            => (double?)item.ProductionYear,
                     "Runtime"         => item.RunTimeTicks.HasValue
                                         ? (double?)(item.RunTimeTicks.Value / TimeSpan.TicksPerMinute) : null,
-                    "DateAdded"       => (double?)(DateTime.UtcNow - item.DateCreated).TotalDays,
+                    "DateAdded"       => (double?)(DateTime.UtcNow - RecentTvDates.OwnDate(item)).TotalDays,
                     "DateModified"    => cachedDateModifiedDays ?? TryGetDateModified(item),
                     "FileSize"        => cachedFileSizeMb ?? TryGetFileSize(item),
                     "BitRate"          => cachedBitRate,

@@ -341,6 +341,14 @@ namespace HomeScreenCompanion
         public int? Viewers { get; set; }
         public string ImageTag { get; set; } = "";
         public string Reason { get; set; } = "";       // "Your Next Watch": why it was picked
+        public string Added { get; set; } = "";        // Recently Added TV: when its newest episode was added (ISO, UTC)
+        public List<PreviewSourceEpisode> Episodes { get; set; } = new List<PreviewSourceEpisode>();   // … and the episodes grouped in it, newest first
+    }
+
+    public class PreviewSourceEpisode
+    {
+        public string Name { get; set; } = "";
+        public string Added { get; set; } = "";
     }
 
     [Route("/HomeScreenCompanion/Hsc/Status", "GET")]
@@ -1875,6 +1883,7 @@ public class HomeScreenCompanionService : IService
             if (!preview.Done)
                 return new PreviewSourceResponse { Message = preview.Message, SourceType = source.SourceType ?? "" };
             bool showViewers = preview.Viewers.Count > 0;
+            string Iso(DateTimeOffset when) => when.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
             return new PreviewSourceResponse
             {
                 Success = true,
@@ -1895,6 +1904,9 @@ public class HomeScreenCompanionService : IService
                     Year = i.ProductionYear,
                     Viewers = showViewers && preview.Viewers.TryGetValue(i.Id, out var v) ? v : (int?)null,
                     Reason = preview.Reasons.TryGetValue(i.Id, out var why) ? why : "",
+                    Added = preview.Recent.TryGetValue(i.InternalId, out var entry) ? Iso(entry.Added) : "",
+                    Episodes = entry == null ? new List<PreviewSourceEpisode>()
+                        : entry.Episodes.Select(e => new PreviewSourceEpisode { Name = RecentTv.EpisodeLabel(e), Added = Iso(e.DateCreated) }).ToList(),
                     ImageTag = p.Poster.HasImage(ImageType.Primary) ? (p.Poster.GetImageInfo(ImageType.Primary, 0)?.DateModified.Ticks.ToString() ?? "") : ""
                 }; }).ToList()
             };

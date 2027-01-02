@@ -11,16 +11,17 @@ namespace HomeScreenCompanion
 {
     /// <summary>
     /// "Recently Added TV" source (owner 2026-12-30): one home row with the latest TV additions the
-    /// way Plex shows them. Episodes of a show added within 24 hours of the newest one are one
+    /// way Plex shows them. Episodes of a show added within 20 hours of the newest one are one
     /// group: a single episode is shown as the episode, several from one season as the season, and
-    /// episodes from several seasons as the show. The 24 hours only group; what is in the row is the
+    /// episodes from several seasons as the show. The 20 hours only group; what is in the row is the
     /// newest TagConfig.Limit entries, however old they are. One entry per show (its latest group),
     /// or with RecentMultiplePerShow also its earlier groups.
     ///
     /// The shows, seasons and episodes picked get the source's tag (its name, the user never sees
-    /// it) and the row shows that tag, newest first. Emby sorts the row on each entry's own date
-    /// added, so a season that was there already can stand a little lower than its newest episode
-    /// would. Only the row is made: Normalize switches everything else off.
+    /// it) and the row shows that tag, newest first. Emby sorts the row on each entry's own Date added,
+    /// so a season or show in the row has its newest episode's while it is there, and gets its own back
+    /// when it leaves (RecentTvDates, owner 2027-01-02). Only the row is made: Normalize switches
+    /// everything else off.
     ///
     /// Updated by every full sync, a few minutes after episodes were added and once an hour
     /// (TimedRunsEntryPoint), when something changed.
@@ -29,7 +30,9 @@ namespace HomeScreenCompanion
     {
         internal const string Type = "RecentTv";
         internal const int DefaultLimit = 30;
-        private static readonly TimeSpan GroupWindow = TimeSpan.FromHours(24);
+        // Shorter than a day (owner 2027-01-02): a daily show's episodes come about 24 hours apart, and with 24 here
+        // minutes decided whether the day's episode was shown as the episode or the season.
+        private static readonly TimeSpan GroupWindow = TimeSpan.FromHours(20);
 
         internal static bool Is(TagConfig? t) => string.Equals(t?.SourceType, Type, StringComparison.OrdinalIgnoreCase);
 
@@ -37,11 +40,15 @@ namespace HomeScreenCompanion
 
         // ---- The pick -------------------------------------------------------------------------
 
-        private struct Entry
+        internal sealed class Entry
         {
-            public BaseItem Item;
+            public BaseItem Item = null!;
             public DateTimeOffset Added;
+            public List<Episode> Episodes = new List<Episode>();   // the group behind it, newest first
         }
+
+        /// <summary>The titles of the row, newest first.</summary>
+        internal static List<BaseItem> Pick(TagConfig t, ILibraryManager lm, IJsonSerializer json) => Entries(t, lm, json).Select(e => e.Item).ToList();
 
         /// <summary>
         /// The row's entries, newest first. The newest episodes tell which shows can be in the row; of
@@ -49,7 +56,7 @@ namespace HomeScreenCompanion
         /// file added days after the 1080p one is not a new episode (LAN 2026-12-31: the same episode twice
         /// in the row, or the whole season for one new episode). Reads more only while the row is not settled.
         /// </summary>
-        internal static List<BaseItem> Pick(TagConfig t, ILibraryManager lm, IJsonSerializer json)
+        internal static List<Entry> Entries(TagConfig t, ILibraryManager lm, IJsonSerializer json)
         {
             int max = Max(t);
             var libraries = TopListLibraries.Except(ExcludedLibraries(t, json), lm);
@@ -90,11 +97,12 @@ namespace HomeScreenCompanion
                     });
                     foreach (var show in episodes.OfType<Episode>().Where(Counts).GroupBy(ShowKey, StringComparer.OrdinalIgnoreCase))
                         if (done.Add(show.Key)) entries.AddRange(EntriesOf(show, t.RecentMultiplePerShow, max, lm));
-                    entries = entries.OrderByDescending(e => e.Added).ThenBy(e => e.Item.InternalId).ToList();
+                    // Added at the same second: as Emby sorts the row (RowSettings).
+                    entries = entries.OrderByDescending(e => e.Added).ThenByDescending(e => e.Item.SortName ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Item.InternalId).ToList();
                 }
                 if (count == 0 || read.Length < count || Settled(read[read.Length - 1].DateCreated)) break;
             }
-            return entries.Take(max).Select(e => e.Item).ToList();
+            return entries.Take(max).ToList();
         }
 
         private static string ShowKey(Episode e) => string.IsNullOrEmpty(e.SeriesPresentationUniqueKey) ? e.SeriesId.ToString() : e.SeriesPresentationUniqueKey;
@@ -113,7 +121,7 @@ namespace HomeScreenCompanion
                 i += group.Count;
                 var item = ItemFor(newest, group, lm);
                 // The same season or show again, from an earlier day: it can only be in the row once.
-                if (item != null && used.Add(item.InternalId)) result.Add(new Entry { Item = item, Added = newest.DateCreated });
+                if (item != null && used.Add(item.InternalId)) result.Add(new Entry { Item = item, Added = newest.DateCreated, Episodes = group });
             }
             return result;
         }
@@ -152,21 +160,25 @@ namespace HomeScreenCompanion
         internal static string Label(BaseItem item)
         {
             string With(string? show, string rest) => string.IsNullOrWhiteSpace(show) ? rest : show + " — " + rest;
-            if (item is Episode e)
-                return With(e.SeriesName, (e.ParentIndexNumber.HasValue && e.IndexNumber.HasValue ? $"S{e.ParentIndexNumber:00}E{e.IndexNumber:00} " : "") + e.Name);
+            if (item is Episode e) return With(e.SeriesName, EpisodeLabel(e));
             if (item is Season s) return With(s.SeriesName, s.Name ?? "");
             return item.Name ?? "";
         }
+
+        /// <summary>"S02E05 Title".</summary>
+        internal static string EpisodeLabel(Episode e) =>
+            (e.ParentIndexNumber.HasValue && e.IndexNumber.HasValue ? $"S{e.ParentIndexNumber:00}E{e.IndexNumber:00} " : "") + e.Name;
 
         /// <summary>The item whose poster stands for this one: its show's when it has none of its own, as on Emby's cards.</summary>
         internal static BaseItem PosterOf(BaseItem item) =>
             item.HasImage(ImageType.Primary) ? item : (item as Season)?.Series ?? (item as Episode)?.Series ?? item;
 
-        /// <summary>The source's tag is on exactly the picked entries already: an hourly run has nothing to do.</summary>
-        internal static bool UpToDate(TagConfig t, ILibraryManager lm, IJsonSerializer json)
+        /// <summary>The source's tag is on exactly the picked entries already, and they have the dates that sort the row: an hourly run has nothing to do.</summary>
+        internal static bool UpToDate(PluginConfiguration config, TagConfig t, ILibraryManager lm, IJsonSerializer json, DateTime now)
         {
             var tagged = lm.GetItemList(new InternalItemsQuery { Tags = new[] { t.Tag.Trim() }, IncludeItemTypes = new[] { "Series", "Season", "Episode" }, Recursive = true });
-            return new HashSet<long>(tagged.Select(i => i.InternalId)).SetEquals(Pick(t, lm, json).Select(i => i.InternalId));
+            return new HashSet<long>(tagged.Select(i => i.InternalId)).SetEquals(Pick(t, lm, json).Select(i => i.InternalId))
+                && !RecentTvDates.Due(config, lm, json, now);
         }
 
         // ---- The settings ---------------------------------------------------------------------

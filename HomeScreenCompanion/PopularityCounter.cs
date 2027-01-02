@@ -225,6 +225,8 @@ namespace HomeScreenCompanion
         // "Your Next Watch": the user the preview is for, and a short reason per title.
         public string UserId { get; set; } = "";
         public Dictionary<Guid, string> Reasons { get; } = new Dictionary<Guid, string>();
+        // Recently Added TV: the entry (when it was added, the episodes behind it) per title's InternalId.
+        public Dictionary<long, RecentTv.Entry> Recent { get; } = new Dictionary<long, RecentTv.Entry>();
 
         public void Complete(List<BaseItem> items, int scanned, Dictionary<Guid, int>? viewers, List<string>? warnings = null)
         {
